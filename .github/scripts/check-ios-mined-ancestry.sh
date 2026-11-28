@@ -20,6 +20,11 @@ temp=$(mktemp -d)
 app="$temp/BlueWallet.app"
 ditto ios/build/Build/Products/Release-iphonesimulator/BlueWallet.app "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$app/Info.plist")" = iphonesimulator
+# This probe exercises the compiled bridge with no network endpoint.
+if /usr/libexec/PlistBuddy -c 'Print :RedWalletIndependentXbtTipURL' "$app/Info.plist" >/dev/null 2>&1; then
+  echo 'The offline simulator probe requires an unconfigured XBT reference' >&2
+  exit 1
+fi
 id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 node node_modules/react-native/cli.js bundle --config tests/native/metro-ancestry.cjs --sourcemap-output "$temp/probe.map" --platform ios --dev false --entry-file tests/native/mined-ancestry-ios.js --bundle-output "$temp/probe.js"
 # The qualification bundle must contain the offline transport exclusively.
@@ -42,6 +47,6 @@ for ((i=0; i<90; i++)); do
 done
 # The disposable probe contains only synthetic inputs. Print its bounded report
 # before asserting flags so a failed check identifies its stage on the runner.
-jq -c '{stage,error,hermes,linked,unrelatedRejected,secondParentDiscovered,unsignedOneXbtVerified,partialHistoryVerified,twoInputsVerified,preExpiryMatureSendVerified,replacedTipRejected,unrelatedSignedSubmissionBlocked}' "$report"
-jq -e '. == {"hermes":true,"linked":true,"unrelatedRejected":true,"secondParentDiscovered":true,"unsignedOneXbtVerified":true,"partialHistoryVerified":true,"twoInputsVerified":true,"preExpiryMatureSendVerified":true,"replacedTipRejected":true,"unrelatedSignedSubmissionBlocked":true}' "$report"
+jq -c '{stage,error,hermes,linked,unrelatedRejected,secondParentDiscovered,unsignedOneXbtVerified,partialHistoryVerified,twoInputsVerified,preExpiryMatureSendVerified,replacedTipRejected,unrelatedSignedSubmissionBlocked,unconfiguredNativeTipRejected}' "$report"
+jq -e '. == {"hermes":true,"linked":true,"unrelatedRejected":true,"secondParentDiscovered":true,"unsignedOneXbtVerified":true,"partialHistoryVerified":true,"twoInputsVerified":true,"preExpiryMatureSendVerified":true,"replacedTipRejected":true,"unrelatedSignedSubmissionBlocked":true,"unconfiguredNativeTipRejected":true}' "$report"
 jq --arg head "$(git rev-parse HEAD)" --arg runtime "$runtime" '. + {sourceCommit:$head,runtime:$runtime,syntheticNativeTipProtocolVerified:true}' "$report" > ios-ancestry-result.json

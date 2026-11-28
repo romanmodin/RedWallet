@@ -1,5 +1,5 @@
 import '../../shim';
-import { AppRegistry } from 'react-native';
+import { AppRegistry, NativeModules } from 'react-native';
 import FS from 'react-native-fs';
 import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
@@ -38,7 +38,15 @@ async function checkAncestry() {
   await verifyMinedRequestFunding(mature.request, mature.collect, mature.readTip, () => {});
   stage = 'signed control at submission';
   const unrelatedSignedSubmissionBlocked = await verifySignedControlRejected();
-  return { ...protectedCase, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
+  stage = 'unconfigured compiled reference bridge';
+  let unconfiguredNativeTipRejected = false;
+  try {
+    await NativeModules.RedWalletSeparationHTTP.readXbtTip('synthetic-ancestry-no-endpoint');
+  } catch (error) {
+    if (error.code !== 'proof_tip_failed') throw error;
+    unconfiguredNativeTipRejected = true;
+  }
+  return { ...protectedCase, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);
