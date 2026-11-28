@@ -5,6 +5,7 @@ import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery'
 import { submitMinedHardwareResult, verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
 import { assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
 import publicControl from '../fixtures/xbt-bitcoin-regtest-rejection.json';
+import signingFixture from '../fixtures/xbt-mined-hardware-request.json';
 import { fixture, linkParents, reward } from '../helpers/mined-ancestry-fixture';
 
 type FundingCase = {
@@ -13,6 +14,7 @@ type FundingCase = {
   tipNonce?: number;
   rewardEra?: 'post-expiry' | 'pre-expiry' | 'rolling';
   earlySpend?: boolean;
+  preparedHardwareRequest?: boolean;
 };
 
 // Both chains and the independent tip reader are fixtures. No signer or network.
@@ -22,6 +24,7 @@ export function syntheticMinedRequest({
   tipNonce = 0,
   rewardEra = 'post-expiry',
   earlySpend = false,
+  preparedHardwareRequest = false,
 }: FundingCase = {}) {
   const height = rewardEra === 'rolling' ? 979919 : 975000;
   const parentMedianTime = rewardEra === 'post-expiry' ? 1819756800 : 1790000000;
@@ -33,14 +36,20 @@ export function syntheticMinedRequest({
   const spendDepth = firstSpendDepth - (earlySpend ? 1 : 0);
   const tipDepth = firstSpendDepth + 5;
   const f = fixture(height, true);
-  if (twoInputs) {
-    f.spend.outs[0].value -= 50000000n;
-    f.spend.addOutput(f.spend.outs[0].script, 50000000n);
+  const request = preparedHardwareRequest ? Psbt.fromBase64(signingFixture.unsignedPsbt) : new Psbt();
+  if (preparedHardwareRequest) {
+    f.spend = Transaction.fromBuffer(request.data.inputs[0].nonWitnessUtxo!);
+    if (f.spend.getId() !== signingFixture.selectedFundingTxid || f.mined.toHex() !== signingFixture.minedRewardHex ||
+        f.sharedReward.toHex() !== signingFixture.sharedParentHex) throw new Error('Prepared hardware fixture ancestry mismatch');
+  } else {
+    if (twoInputs) {
+      f.spend.outs[0].value -= 50000000n;
+      f.spend.addOutput(f.spend.outs[0].script, 50000000n);
+    }
+    f.spend.outs.forEach((output, index) => request.addInput({ hash: f.spend.getId(), index, witnessUtxo: output }));
+    request.addOutput({ script: Buffer.from([0x51]), value: 100000000n });
+    request.addOutput({ script: f.spend.outs[0].script, value: 99999000n });
   }
-  const request = new Psbt();
-  f.spend.outs.forEach((output, index) => request.addInput({ hash: f.spend.getId(), index, witnessUtxo: output }));
-  request.addOutput({ script: Buffer.from([0x51]), value: 100000000n });
-  request.addOutput({ script: f.spend.outs[0].script, value: 99999000n });
   const rewardHeader = Buffer.alloc(164);
   rewardHeader.writeUInt32LE(0x80000000);
   rewardHeader.writeInt32LE(height, 128);

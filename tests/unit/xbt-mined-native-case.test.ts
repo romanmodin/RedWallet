@@ -1,7 +1,8 @@
 import { Buffer as BrowserBuffer } from 'buffer/';
 import { NativeModules } from 'react-native';
 import { readIndependentXbtTip } from '../../class/xbt/separation-http.native';
-import { Psbt } from 'bitcoinjs-lib';
+import { payments, Psbt, Transaction } from 'bitcoinjs-lib';
+import signingFixture from '../fixtures/xbt-mined-hardware-request.json';
 import { verifyPublicMinedSeparation } from '../../class/xbt/separation-service';
 import { fixture } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
@@ -152,4 +153,21 @@ test('the protected request rechecks the native reference and blocks an unavaila
 
 test('valid public standard signatures cannot submit with proof from another send', async () => {
   await expect(verifySignedControlRejected()).resolves.toBe(true);
+});
+
+test('the reproducible offline hardware request proves its own funding before signing', async () => {
+  const { request, collect, readTip } = syntheticMinedRequest({ preparedHardwareRequest: true });
+  expect(request.toBase64()).toBe(signingFixture.unsignedPsbt);
+  const input = request.data.inputs[0];
+  const origin = input.bip32Derivation![0];
+  expect(origin.path).toBe(signingFixture.inputPath);
+  expect(Buffer.from(origin.masterFingerprint).toString('hex')).toBe('73c5da0a');
+  expect(input.sighashType).toBe(Transaction.SIGHASH_ALL);
+  expect(Buffer.from(input.witnessUtxo!.script)).toEqual(Buffer.from(payments.p2wpkh({ pubkey: origin.pubkey }).output!));
+  expect(input.partialSig).toBeUndefined();
+  expect(input.finalScriptWitness).toBeUndefined();
+  expect(request.txOutputs).toHaveLength(1);
+  expect(request.txOutputs[0].value).toBe(100000000n);
+  expect(input.witnessUtxo!.value - request.txOutputs[0].value).toBe(BigInt(signingFixture.feeSats));
+  await verifyMinedRequestFunding(request, collect, readTip, () => {});
 });

@@ -36,6 +36,9 @@ async function checkAncestry() {
   const mature = syntheticMinedRequest({ rewardEra: 'pre-expiry', omitSharedParent: true });
   stage = '6480-block verification';
   await verifyMinedRequestFunding(mature.request, mature.collect, mature.readTip, () => {});
+  stage = 'unsigned public hardware request';
+  const prepared = syntheticMinedRequest({ preparedHardwareRequest: true });
+  await verifyMinedRequestFunding(prepared.request, prepared.collect, prepared.readTip, () => {});
   stage = 'signed control at submission';
   const unrelatedSignedSubmissionBlocked = await verifySignedControlRejected();
   stage = 'unconfigured compiled reference bridge';
@@ -46,7 +49,7 @@ async function checkAncestry() {
     if (error.code !== 'proof_tip_failed') throw error;
     unconfiguredNativeTipRejected = true;
   }
-  return { ...protectedCase, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
+  return { ...protectedCase, preparedUnsignedHardwareRequestVerified: true, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);
