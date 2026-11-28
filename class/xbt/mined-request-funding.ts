@@ -45,7 +45,7 @@ export async function verifyMinedRequestFunding(
       output.script.length !== 22 ||
       output.script[0] !== 0 ||
       output.script[1] !== 20 ||
-      !scripts[index].equals(output.script)
+      !scripts[index].equals(Buffer.from(output.script))
     )
       throw new Error('Selected funding output does not match the reviewed Native SegWit input');
     await verifyPublicMinedSeparation(point, evidence.path, evidence.height, evidence.xbtReward, consistentTip, assertAuthorized);

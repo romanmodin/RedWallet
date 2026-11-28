@@ -1,3 +1,4 @@
+import { Buffer as BrowserBuffer } from 'buffer/';
 import { Psbt } from 'bitcoinjs-lib';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
 import { syntheticMinedRequest, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
@@ -95,3 +96,14 @@ test.each(['pre-expiry', 'rolling'] as const)(
   },
   90000,
 );
+
+test('matches a typed-array funding script with the mobile Buffer implementation', async () => {
+  const original = global.Buffer;
+  const { request, collect, readTip } = syntheticMinedRequest();
+  try {
+    global.Buffer = BrowserBuffer as unknown as typeof Buffer;
+    await verifyMinedRequestFunding(request, collect, readTip, () => {});
+  } finally {
+    global.Buffer = original;
+  }
+});
