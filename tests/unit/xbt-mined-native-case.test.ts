@@ -1,7 +1,9 @@
 import { Buffer as BrowserBuffer } from 'buffer/';
+import { NativeModules } from 'react-native';
+import { readIndependentXbtTip } from '../../class/xbt/separation-http.native';
 import { Psbt } from 'bitcoinjs-lib';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
-import { syntheticMinedRequest, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
+import { syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
 jest.mock('../../class/xbt/separation-http', () => require('../native/mined-ancestry-offline-http'));
 
 test('the simulator fixture accepts the funded request and rejects the replacement tip', async () => {
@@ -106,4 +108,28 @@ test('matches a typed-array funding script with the mobile Buffer implementation
   } finally {
     global.Buffer = original;
   }
+});
+
+test('the protected request rechecks the native reference and blocks an unavailable or replaced tip', async () => {
+  const original = NativeModules.RedWalletSeparationHTTP;
+  const { request, collect, readTip } = syntheticMinedRequest();
+  const bridge = { readXbtTip: jest.fn((_id: string) => readTip()), cancel: jest.fn() };
+  try {
+    NativeModules.RedWalletSeparationHTTP = bridge;
+    await verifyMinedRequestFunding(request, collect, readIndependentXbtTip, () => {});
+    expect(bridge.readXbtTip).toHaveBeenCalledTimes(2);
+    const ids = bridge.readXbtTip.mock.calls.map(([id]) => id);
+    expect(new Set(ids).size).toBe(2);
+    const replaced = { ...(await readTip()), hash: 'ff'.repeat(32) };
+    bridge.readXbtTip.mockImplementationOnce(readTip).mockResolvedValueOnce(replaced);
+    await expect(verifyMinedRequestFunding(request, collect, readIndependentXbtTip, () => {})).rejects.toThrow(/separation/i);
+    delete NativeModules.RedWalletSeparationHTTP;
+    await expect(verifyMinedRequestFunding(request, collect, readIndependentXbtTip, () => {})).rejects.toThrow(/separation/i);
+  } finally {
+    NativeModules.RedWalletSeparationHTTP = original;
+  }
+});
+
+test('valid public standard signatures cannot submit with proof from another send', async () => {
+  await expect(verifySignedControlRejected()).resolves.toBe(true);
 });

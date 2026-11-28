@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Exercise the native metadata-only reader with an in-process protocol and the
+# matching reference handler with synthetic node responses on loopback.
+swift test --package-path blue_modules/redwallet-separation-http --scratch-path "$RUNNER_TEMP/ancestry-http-swift" \
+  --parallel --num-workers 1 --disable-swift-testing --xunit-output "$RUNNER_TEMP/ancestry-http-tests.xml"
+python3 - "$RUNNER_TEMP/ancestry-http-tests.xml" <<'PY_TESTS'
+import sys
+import xml.etree.ElementTree as ET
+cases = {case.get('name', '').split('.')[-1].removesuffix('()') for case in ET.parse(sys.argv[1]).iter('testcase')
+         if not any(case.find(tag) is not None for tag in ['failure', 'error', 'skipped'])}
+required = {'testXbtTipBindsEachReadToItsRequestAndSeesSameHeightReplacement',
+            'testXbtTipRejectsUnboundOrMalformedMetadata', 'testXbtTipRequiresAnEligibleConfiguredEndpoint'}
+if not required <= cases:
+    raise SystemExit(f'Missing passing reference tests: {sorted(required - cases)}. Cases: {sorted(cases)}')
+PY_TESTS
+python3 -B tests/unit/test_knots_chain_reference.py
 # Only a copy of the packaged simulator binary receives the offline test bundle.
 temp=$(mktemp -d)
 app="$temp/BlueWallet.app"
@@ -27,6 +42,6 @@ for ((i=0; i<90; i++)); do
 done
 # The disposable probe contains only synthetic inputs. Print its bounded report
 # before asserting flags so a failed check identifies its stage on the runner.
-jq -c '{stage,error,hermes,linked,unrelatedRejected,secondParentDiscovered,unsignedOneXbtVerified,partialHistoryVerified,twoInputsVerified,preExpiryMatureSendVerified,replacedTipRejected}' "$report"
-jq -e '. == {"hermes":true,"linked":true,"unrelatedRejected":true,"secondParentDiscovered":true,"unsignedOneXbtVerified":true,"partialHistoryVerified":true,"twoInputsVerified":true,"preExpiryMatureSendVerified":true,"replacedTipRejected":true}' "$report"
-jq --arg head "$(git rev-parse HEAD)" --arg runtime "$runtime" '. + {sourceCommit:$head,runtime:$runtime}' "$report" > ios-ancestry-result.json
+jq -c '{stage,error,hermes,linked,unrelatedRejected,secondParentDiscovered,unsignedOneXbtVerified,partialHistoryVerified,twoInputsVerified,preExpiryMatureSendVerified,replacedTipRejected,unrelatedSignedSubmissionBlocked}' "$report"
+jq -e '. == {"hermes":true,"linked":true,"unrelatedRejected":true,"secondParentDiscovered":true,"unsignedOneXbtVerified":true,"partialHistoryVerified":true,"twoInputsVerified":true,"preExpiryMatureSendVerified":true,"replacedTipRejected":true,"unrelatedSignedSubmissionBlocked":true}' "$report"
+jq --arg head "$(git rev-parse HEAD)" --arg runtime "$runtime" '. + {sourceCommit:$head,runtime:$runtime,syntheticNativeTipProtocolVerified:true}' "$report" > ios-ancestry-result.json

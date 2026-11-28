@@ -2,7 +2,7 @@ import type { Psbt } from 'bitcoinjs-lib';
 import type { collectMinedXbtEvidence } from './mined-ancestry-evidence';
 
 import { verifyPublicMinedSeparation } from './separation-service';
-import { requestFundingInputs } from './standard-hardware';
+import { assertStandardHardwareResult, requestFundingInputs } from './standard-hardware';
 import { parseVerifiedParentTransaction } from './verified-transaction';
 
 type Outpoint = { txid: string; vout: number };
@@ -52,4 +52,23 @@ export async function verifyMinedRequestFunding(
   }
   assertAuthorized();
   if (request.toBase64() !== reviewed) throw new Error('Reviewed request changed during funding verification');
+}
+
+// Qualification only. Recollect the proof after the signer returns, immediately
+// before passing the same signed bytes to the caller's submission transport.
+export async function submitMinedHardwareResult(
+  hex: string,
+  request: Psbt,
+  collect: (point: Outpoint) => Promise<Evidence>,
+  readTrustedTip: ReadTip,
+  assertAuthorized: () => void,
+  submit: (hex: string) => Promise<string>,
+): Promise<string> {
+  assertAuthorized();
+  const reviewed = request.toBase64();
+  assertStandardHardwareResult(hex, request);
+  await verifyMinedRequestFunding(request, collect, readTrustedTip, assertAuthorized);
+  assertAuthorized();
+  if (request.toBase64() !== reviewed) throw new Error('Reviewed request changed before submission');
+  return submit(hex);
 }

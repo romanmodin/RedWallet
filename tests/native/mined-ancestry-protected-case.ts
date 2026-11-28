@@ -2,7 +2,9 @@ import { crypto, Psbt, Transaction } from 'bitcoinjs-lib';
 import { xbtV2BlockHash } from '../../class/xbt/block-header-hash';
 import { collectMinedXbtEvidence } from '../../class/xbt/mined-ancestry-evidence';
 import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery';
-import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
+import { submitMinedHardwareResult, verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
+import { assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
+import publicControl from '../fixtures/xbt-bitcoin-regtest-rejection.json';
 import { fixture, linkParents, reward } from '../helpers/mined-ancestry-fixture';
 
 type FundingCase = {
@@ -113,4 +115,47 @@ export async function verifySyntheticOneXbtRequest({ omitSharedParent = false } 
     throw error;
   }
   throw new Error('Accepted obsolete mining proof');
+}
+
+// The checked-in SHA-256 regtest control has real standard signatures over two
+// synthetic inputs. Its funding has no proven post-fork XBT mining ancestry.
+export async function verifySignedControlRejected() {
+  const hex = publicControl.signed.bitcoinControlHex;
+  const signed = Transaction.fromHex(hex);
+  const parent = Transaction.fromHex(publicControl.fixture.fundingHex);
+  const request = new Psbt().setVersion(signed.version).setLocktime(signed.locktime);
+  for (const input of signed.ins) {
+    request.addInput({
+      hash: input.hash,
+      index: input.index,
+      sequence: input.sequence,
+      nonWitnessUtxo: parent.toBuffer(),
+      witnessUtxo: parent.outs[input.index],
+      sighashType: Transaction.SIGHASH_ALL,
+    });
+  }
+  signed.outs.forEach(output => request.addOutput(output));
+  if (assertStandardHardwareResult(hex, request).getId() !== signed.getId()) throw new Error('Signed control did not round-trip');
+  const unrelated = syntheticMinedRequest();
+  let freshReads = 0;
+  let submissions = 0;
+  const submit = async () => {
+    submissions++;
+    return signed.getId();
+  };
+  const collect = async (point: { txid: string; vout: number }) => {
+    if (point.txid !== parent.getId()) throw new Error('Wrong control input');
+    freshReads++;
+    // Offer a valid proof from a different send at the correct boundary.
+    return unrelated.collect({ txid: Buffer.from(unrelated.request.txInputs[0].hash).reverse().toString('hex'), vout: 0 });
+  };
+  try {
+    await submitMinedHardwareResult(hex, request, collect, unrelated.readTip, () => {}, submit);
+  } catch (error) {
+    if (freshReads === 1 && submissions === 0 && error instanceof Error && error.message.includes('does not match the requested txid')) {
+      return true;
+    }
+    throw error;
+  }
+  throw new Error('Accepted ordinary funding with unrelated mining evidence');
 }

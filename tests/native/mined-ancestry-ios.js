@@ -3,7 +3,7 @@ import { AppRegistry } from 'react-native';
 import FS from 'react-native-fs';
 import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
-import { syntheticMinedRequest, verifySyntheticOneXbtRequest } from './mined-ancestry-protected-case';
+import { syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from './mined-ancestry-protected-case';
 import { fixture, reward } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedAncestry } from '../../class/xbt/separation-proof';
 
@@ -36,7 +36,9 @@ async function checkAncestry() {
   const mature = syntheticMinedRequest({ rewardEra: 'pre-expiry', omitSharedParent: true });
   stage = '6480-block verification';
   await verifyMinedRequestFunding(mature.request, mature.collect, mature.readTip, () => {});
-  return { ...protectedCase, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
+  stage = 'signed control at submission';
+  const unrelatedSignedSubmissionBlocked = await verifySignedControlRejected();
+  return { ...protectedCase, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);

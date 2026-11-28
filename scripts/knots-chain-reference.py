@@ -66,7 +66,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query, keep_blank_values=True)
-        tip_requested = query == {'tip': ['1']}
+        challenges = query.get('challenge', [])
+        challenged_tip = (set(query) == {'tip', 'challenge'} and query['tip'] == ['1']
+                          and len(challenges) == 1 and re.fullmatch('[0-9a-f]{32}', challenges[0]))
+        tip_requested = query == {'tip': ['1']} or challenged_tip
         heights = query.get('height', [])
         height_requested = (set(query) == {'height'} and len(heights) == 1
                             and re.fullmatch('[0-9]{1,9}', heights[0]))
@@ -78,7 +81,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             try:
-                body = json.dumps(current_tip() if tip_requested else reference(int(heights[0]))).encode()
+                result = current_tip() if tip_requested else reference(int(heights[0]))
+                if challenged_tip:
+                    result['challenge'] = challenges[0]
+                body = json.dumps(result).encode()
             except ValueError:
                 self.send_error(400)
                 return
