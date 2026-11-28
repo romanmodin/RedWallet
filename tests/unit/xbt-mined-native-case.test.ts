@@ -2,6 +2,8 @@ import { Buffer as BrowserBuffer } from 'buffer/';
 import { NativeModules } from 'react-native';
 import { readIndependentXbtTip } from '../../class/xbt/separation-http.native';
 import { Psbt } from 'bitcoinjs-lib';
+import { verifyPublicMinedSeparation } from '../../class/xbt/separation-service';
+import { fixture } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
 import { syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
 jest.mock('../../class/xbt/separation-http', () => require('../native/mined-ancestry-offline-http'));
@@ -64,6 +66,24 @@ test('a tip replacement between coins invalidates the whole request', async () =
   const tip = jest.fn(next.readTip).mockImplementationOnce(first.readTip).mockImplementationOnce(first.readTip);
   await expect(verifyMinedRequestFunding(first.request, collect, tip, () => {})).rejects.toThrow(/separation/i);
   expect(tip).toHaveBeenCalledTimes(3);
+});
+
+test('the final coin rechecks prior SHA-256 rewards against the current chain', async () => {
+  const { request, collect, readTip } = syntheticMinedRequest();
+  const point = { txid: Buffer.from(request.txInputs[0].hash).reverse().toString('hex'), vout: 0 };
+  const evidence = await collect(point);
+  const verifyFinal = (shaRewards: Map<number, string>) =>
+    verifyPublicMinedSeparation(point, evidence.path, evidence.height, evidence.xbtReward, readTip, () => {}, { shaRewards, finalInput: true });
+
+  const other = fixture(979919, true).anchor;
+  const good = new Map([[other.height, other.blockHash]]);
+  await verifyFinal(good);
+  expect(good.get(evidence.height)).toBe(fixture(evidence.height, true).anchor.blockHash);
+  for (const height of [other.height, evidence.height]) {
+    const replaced = new Map([[height, 'ff'.repeat(32)]]);
+    await expect(verifyFinal(replaced)).rejects.toThrow(/separation/i);
+    expect(replaced.get(height)).toBe('ff'.repeat(32));
+  }
 });
 
 test('a changed recipient list during review invalidates the request', async () => {

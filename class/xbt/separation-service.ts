@@ -152,10 +152,13 @@ export async function verifyPublicMinedSeparation(
   // Never derive its result from the supplied headers or their provider.
   readTrustedXbtTip: (signal: AbortSignal) => Promise<{ height: number; hash: string }>,
   assertAuthorized: () => void,
+  batch?: { shaRewards: Map<number, string>; finalInput: boolean },
 ): Promise<void> {
   assertAuthorized();
   if (!Number.isSafeInteger(height) || height < CHECKPOINT_HEIGHT || height > 999999999) unavailable();
-  const { get, json, agreedHashAt, tip, deadline } = chainEvidence(22, assertAuthorized);
+  if (batch && batch.shaRewards.size > 63) unavailable();
+  const earlierHeights = batch?.finalInput ? batch.shaRewards.size : 0;
+  const { get, json, agreedHashAt, tip, deadline } = chainEvidence(22 + 2 * earlierHeights, assertAuthorized);
   const readCurrentTip = async () => {
     assertAuthorized();
     const now = performance.now();
@@ -232,8 +235,20 @@ export async function verifyPublicMinedSeparation(
     previous = xbtV2BlockHash(child);
   }
   if (previous !== trustedTip.hash) unavailable();
-  if ((await tip()) - height + 1 < 6 || (await agreedHashAt(height)) !== blockHash) unavailable();
+  const closingHeight = await tip();
+  if (closingHeight - height + 1 < 6 || (await agreedHashAt(height)) !== blockHash) unavailable();
+  const priorHash = batch?.shaRewards.get(height);
+  if (priorHash !== undefined && priorHash !== blockHash) unavailable();
+  if (batch?.finalInput) {
+    // A reorg can invalidate an earlier coin while a later one is being checked.
+    // Recheck each distinct reward height against both sources before the final XBT tip read.
+    for (const [priorHeight, hash] of batch.shaRewards) {
+      if (priorHeight === height) continue;
+      if (closingHeight - priorHeight + 1 < 6 || (await agreedHashAt(priorHeight)) !== hash) unavailable();
+    }
+  }
   const currentTip = await readCurrentTip();
   if (currentTip.height !== trustedTip.height || currentTip.hash !== previous) unavailable();
   assertAuthorized();
+  batch?.shaRewards.set(height, blockHash);
 }

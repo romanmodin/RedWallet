@@ -23,6 +23,7 @@ export async function verifyMinedRequestFunding(
   const reviewed = request.toBase64();
   const inputs = requestFundingInputs(request);
   const scripts = request.data.inputs.map(input => Buffer.from(input.witnessUtxo!.script));
+  const shaRewards = new Map<number, string>();
   let anchor: Tip | undefined;
   const consistentTip: ReadTip = async signal => {
     const { height, hash } = await readTrustedTip(signal);
@@ -48,7 +49,10 @@ export async function verifyMinedRequestFunding(
       !scripts[index].equals(Buffer.from(output.script))
     )
       throw new Error('Selected funding output does not match the reviewed Native SegWit input');
-    await verifyPublicMinedSeparation(point, evidence.path, evidence.height, evidence.xbtReward, consistentTip, assertAuthorized);
+    await verifyPublicMinedSeparation(point, evidence.path, evidence.height, evidence.xbtReward, consistentTip, assertAuthorized, {
+      shaRewards,
+      finalInput: index === inputs.length - 1,
+    });
   }
   assertAuthorized();
   if (request.toBase64() !== reviewed) throw new Error('Reviewed request changed during funding verification');
