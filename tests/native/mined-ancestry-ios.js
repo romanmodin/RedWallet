@@ -7,6 +7,8 @@ import { syntheticMinedRequest, verifySyntheticOneXbtRequest } from './mined-anc
 import { fixture, reward } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedAncestry } from '../../class/xbt/separation-proof';
 
+let stage = 'linked ancestry';
+
 async function checkAncestry() {
   const f = fixture(975000, true);
   const verify = path => verifyMinedAncestry(f.selected, path, f.proof, f.anchor);
@@ -24,15 +26,20 @@ async function checkAncestry() {
     found.push(verify(candidate.path).getId());
   }
   const secondParentDiscovered = found.length === 1 && found[0] === f.mined.getId();
+  stage = 'one-input send and replaced tip';
   const protectedCase = await verifySyntheticOneXbtRequest({ omitSharedParent: true });
+  stage = 'two-input fixture';
   const pair = syntheticMinedRequest({ twoInputs: true, omitSharedParent: true });
+  stage = 'two-input verification';
   await verifyMinedRequestFunding(pair.request, pair.collect, pair.readTip, () => {});
+  stage = '6480-block fixture';
   const mature = syntheticMinedRequest({ rewardEra: 'pre-expiry', omitSharedParent: true });
+  stage = '6480-block verification';
   await verifyMinedRequestFunding(mature.request, mature.collect, mature.readTip, () => {});
   return { ...protectedCase, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);
-Promise.resolve().then(checkAncestry).catch(error => ({ error: String(error) })).then(result =>
+Promise.resolve().then(checkAncestry).catch(error => ({ stage, error: String(error).slice(0, 400) })).then(result =>
   FS.writeFile(FS.DocumentDirectoryPath + '/ancestry-result.json', JSON.stringify(result)),
 );
