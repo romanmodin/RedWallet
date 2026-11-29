@@ -6,7 +6,7 @@ import signingFixture from '../fixtures/xbt-mined-hardware-request.json';
 import { verifyPublicMinedSeparation } from '../../class/xbt/separation-service';
 import { fixture } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
-import { syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
+import { verifyPhysicalKeystoneReturn, syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from '../native/mined-ancestry-protected-case';
 jest.mock('../../class/xbt/separation-http', () => require('../native/mined-ancestry-offline-http'));
 
 test('the simulator fixture accepts the funded request and rejects the replacement tip', async () => {
@@ -170,4 +170,8 @@ test('the reproducible offline hardware request proves its own funding before si
   expect(request.txOutputs[0].value).toBe(100000000n);
   expect(input.witnessUtxo!.value - request.txOutputs[0].value).toBe(BigInt(signingFixture.feeSats));
   await verifyMinedRequestFunding(request, collect, readTip, () => {});
+});
+
+test('physical Keystone return passes fresh proof and is blocked after a tip replacement', async () => {
+  await expect(verifyPhysicalKeystoneReturn()).resolves.toBe(true);
 });

@@ -3,7 +3,7 @@ import { AppRegistry, NativeModules } from 'react-native';
 import FS from 'react-native-fs';
 import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery';
 import { verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
-import { syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from './mined-ancestry-protected-case';
+import { verifyPhysicalKeystoneReturn, syntheticMinedRequest, verifySignedControlRejected, verifySyntheticOneXbtRequest } from './mined-ancestry-protected-case';
 import { fixture, reward } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedAncestry } from '../../class/xbt/separation-proof';
 
@@ -39,6 +39,8 @@ async function checkAncestry() {
   stage = 'unsigned public hardware request';
   const prepared = syntheticMinedRequest({ preparedHardwareRequest: true });
   await verifyMinedRequestFunding(prepared.request, prepared.collect, prepared.readTip, () => {});
+  stage = 'physical Keystone signed return';
+  const physicalKeystoneReturnVerified = await verifyPhysicalKeystoneReturn();
   stage = 'signed control at submission';
   const unrelatedSignedSubmissionBlocked = await verifySignedControlRejected();
   stage = 'unconfigured compiled reference bridge';
@@ -49,7 +51,7 @@ async function checkAncestry() {
     if (error.code !== 'proof_tip_failed') throw error;
     unconfiguredNativeTipRejected = true;
   }
-  return { ...protectedCase, preparedUnsignedHardwareRequestVerified: true, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
+  return { ...protectedCase, physicalKeystoneReturnVerified, preparedUnsignedHardwareRequestVerified: true, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);

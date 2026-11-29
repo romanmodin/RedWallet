@@ -4,6 +4,7 @@ import { collectMinedXbtEvidence } from '../../class/xbt/mined-ancestry-evidence
 import { discoverMinedAncestry } from '../../class/xbt/mined-ancestry-discovery';
 import { submitMinedHardwareResult, verifyMinedRequestFunding } from '../../class/xbt/mined-request-funding';
 import { assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
+import physicalReturn from '../fixtures/xbt-mined-keystone-return.json';
 import publicControl from '../fixtures/xbt-bitcoin-regtest-rejection.json';
 import signingFixture from '../fixtures/xbt-mined-hardware-request.json';
 import { fixture, linkParents, reward } from '../helpers/mined-ancestry-fixture';
@@ -14,7 +15,7 @@ type FundingCase = {
   tipNonce?: number;
   rewardEra?: 'post-expiry' | 'pre-expiry' | 'rolling';
   earlySpend?: boolean;
-  preparedHardwareRequest?: boolean;
+  preparedHardwareRequest?: boolean | 'physical';
 };
 
 // Both chains and the independent tip reader are fixtures. No signer or network.
@@ -36,10 +37,10 @@ export function syntheticMinedRequest({
   const spendDepth = firstSpendDepth - (earlySpend ? 1 : 0);
   const tipDepth = firstSpendDepth + 5;
   const f = fixture(height, true);
-  const request = preparedHardwareRequest ? Psbt.fromBase64(signingFixture.unsignedPsbt) : new Psbt();
+  const request = preparedHardwareRequest ? Psbt.fromBase64(preparedHardwareRequest === 'physical' ? physicalReturn.unsignedPsbt : signingFixture.unsignedPsbt) : new Psbt();
   if (preparedHardwareRequest) {
     f.spend = Transaction.fromBuffer(request.data.inputs[0].nonWitnessUtxo!);
-    if (f.spend.getId() !== signingFixture.selectedFundingTxid || f.mined.toHex() !== signingFixture.minedRewardHex ||
+    if ((preparedHardwareRequest !== 'physical' && f.spend.getId() !== signingFixture.selectedFundingTxid) || f.mined.toHex() !== signingFixture.minedRewardHex ||
         f.sharedReward.toHex() !== signingFixture.sharedParentHex) throw new Error('Prepared hardware fixture ancestry mismatch');
   } else {
     if (twoInputs) {
@@ -167,4 +168,28 @@ export async function verifySignedControlRejected() {
     throw error;
   }
   throw new Error('Accepted ordinary funding with unrelated mining evidence');
+}
+
+export async function verifyPhysicalKeystoneReturn() {
+  const { request, collect, readTip } = syntheticMinedRequest({ preparedHardwareRequest: 'physical' });
+  const current = () => {};
+  const hex = physicalReturn.signedHex;
+  await verifyMinedRequestFunding(request, collect, readTip, current);
+  const result = await submitMinedHardwareResult(hex, request, collect, readTip, current, async bytes => bytes);
+  if (result !== hex) throw new Error('Offline sink received different signed bytes');
+
+  const tip = await readTip();
+  let reads = 0;
+  let submissions = 0;
+  const changedTip = async () => (++reads === 1 ? tip : { ...tip, hash: 'ee'.repeat(32) });
+  try {
+    await submitMinedHardwareResult(hex, request, collect, changedTip, current, async () => {
+      submissions++;
+      return hex;
+    });
+  } catch (error) {
+    if (reads === 2 && submissions === 0 && error instanceof Error && /tip changed|separation/i.test(error.message)) return true;
+    throw error;
+  }
+  throw new Error('Accepted a replaced tip for the physical return');
 }
