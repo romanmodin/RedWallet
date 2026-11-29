@@ -7,9 +7,14 @@ import { verifyPhysicalKeystoneReturn, syntheticMinedRequest, verifySignedContro
 import { fixture, reward } from '../helpers/mined-ancestry-fixture';
 import { verifyMinedAncestry } from '../../class/xbt/separation-proof';
 
+import { checkCheckpointWork } from '../helpers/checkpoint-work';
+
 let stage = 'linked ancestry';
 
 async function checkAncestry() {
+  stage = 'checkpoint header work';
+  const checkpointWorkVerified = checkCheckpointWork();
+  stage = 'linked ancestry';
   const f = fixture(975000, true);
   const verify = path => verifyMinedAncestry(f.selected, path, f.proof, f.anchor);
   const linked = verify(f.path).getId() === f.mined.getId();
@@ -51,7 +56,7 @@ async function checkAncestry() {
     if (error.code !== 'proof_tip_failed') throw error;
     unconfiguredNativeTipRejected = true;
   }
-  return { ...protectedCase, physicalKeystoneReturnVerified, preparedUnsignedHardwareRequestVerified: true, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
+  return { ...protectedCase, checkpointWorkVerified, physicalKeystoneReturnVerified, preparedUnsignedHardwareRequestVerified: true, unconfiguredNativeTipRejected, unrelatedSignedSubmissionBlocked, preExpiryMatureSendVerified: true, twoInputsVerified: pair.request.inputCount === 2, partialHistoryVerified: protectedCase.unsignedOneXbtVerified, secondParentDiscovered, hermes: !!global.HermesInternal, linked, unrelatedRejected };
 }
 
 AppRegistry.registerComponent('BlueWallet', () => () => null);
