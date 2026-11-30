@@ -1,0 +1,63 @@
+name: Issue 339 isolated simulator reset
+on:
+  push:
+    branches: [qa/issue339-simulator-reset-104bf186]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reset:
+    runs-on: macos-26
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e7c
+        with:
+          node-version: 24
+      - name: Restore the verified PR341 simulator app
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          artifact-ids: '15378686048'
+          run-id: '46418065528'
+          github-token: ${{ github.token }}
+          merge-multiple: true
+      - name: Install the app on a disposable simulator without opening it
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 104bf186bb0739ae49b4ee8ff6f0d7b44e200b60
+          brew tap wix/brew
+          brew trust wix/brew
+          brew install applesimutils
+          mkdir -p ios/build/Build/Products/Release-iphonesimulator
+          tar -xzf BlueWallet.app.tar.gz -C ios/build/Build/Products/Release-iphonesimulator
+          DEVICE_TYPE=$(jq -er '.devices.simulator.device.type' .detoxrc.json)
+          REDWALLET_PREBOOT_SIMULATOR=$(applesimutils --list --byType "$DEVICE_TYPE" | jq -er '.[0].udid')
+          export REDWALLET_PREBOOT_SIMULATOR
+          python3 .github/scripts/prepare-ios-selftest.py --fresh
+      - name: Verify the recovered driver on the PR341 simulator build
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 'https://raw.githubusercontent.com/romanmodin/RedWallet/1d23551fd990d894f545f3c34f02432cb1189463/tests/e2e/artwork-setup.js' -o "$RUNNER_TEMP/reset-driver.mjs"
+          test "$(git hash-object "$RUNNER_TEMP/reset-driver.mjs")" = 5ece5d831be13d531471d8819c1c5fca86532487
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+          const { resetArtworkSimulator } = await import(pathToFileURL(join(process.env.RUNNER_TEMP, 'reset-driver.mjs')));
+          const device = readFileSync('selftest-simulator-id.txt', 'utf8').trim();
+          const result = await resetArtworkSimulator(execFileSync, device);
+          console.log(JSON.stringify(result));
+          assert.ok(result.before.spotlight, 'Original failure had Spotlight running before reset');
+          assert.ok(result.after.spotlight && result.after.spotlight !== result.before.spotlight);
+          assert.ok(result.after.springboard && result.after.springboard !== result.before.springboard);
+          writeFileSync('artifacts/reset-result.json', JSON.stringify({appSource: '104bf186bb0739ae49b4ee8ff6f0d7b44e200b60', appArtifact: 15378686048, driverBlob: '5ece5d831be13d531471d8819c1c5fca86532487', ...result}, null, 2));
+          JS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: isolated-simulator-reset
+          path: artifacts/
