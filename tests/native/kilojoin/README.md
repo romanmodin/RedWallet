@@ -90,3 +90,7 @@ bytes and recipient amounts. KILOJOIN_V5_RECEIPT saves the actual test outcome.
 KILOJOIN_REGTEST_BIN optionally enables the existing hash-pinned isolated node;
 without that variable this proves protocol interoperability with synthetic chain
 observations, not node acceptance or phone reliability.
+
+## Asynchronous v6 participant
+
+Set `KILOJOIN_PEER_VERSION=6` when running `run-peer-v5.py` with the Kilowallet source pinned by Kilojoin at `d1fd03b2e06bd04fc19da35df2406f6b771a41cb`. The runner verifies those Kotlin files against the v6 source manifest before compilation. Set `KILOJOIN_V6_RECEIPT` to save the results. With `KILOJOIN_REGTEST_BIN` set, the two cases cover a Native SegWit mix and a Taproot payment pool. Each reconstructs the participant and its journal from serialized state, reconnects over a new loopback socket, and compares the signed bytes against the upstream coordinator. The isolated node disconnects the first confirmation and mines an alternate chain through six confirmations.

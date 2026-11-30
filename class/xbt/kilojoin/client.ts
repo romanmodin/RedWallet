@@ -42,6 +42,9 @@ export type ClientView = {
 };
 export class MixingClient {
   private timer?: ReturnType<typeof setTimeout>;
+  private submittingOutputs = false;
+  private nextSync = 0;
+  private nextSignatureRefresh = 0;
   private broadcastId?: string;
   private error?: string;
   private closed = false;
@@ -335,7 +338,15 @@ export class MixingClient {
   }
 
   async reconnectRelay(): Promise<void> {
-    if (this.closed || this.error || !this.relayIssue || this.reconnecting || clock() >= this.round.snapshot().deadline) return;
+    const journal = this.round.snapshot();
+    if (
+      this.closed ||
+      this.error ||
+      !this.relayIssue ||
+      this.reconnecting ||
+      (clock() >= journal.deadline && !(this.terms.v === 6 && ['signed', 'uncertain'].includes(journal.phase)))
+    )
+      return;
     this.reconnecting = true;
     this.relay.close();
     const relay = this.makeRelay();
@@ -361,24 +372,62 @@ export class MixingClient {
     }
   }
 
-  private scheduleOutputs(): void {
+  private scheduleOutputs(retryAfter = 0): void {
     const state = this.session.snapshot();
-    if (this.closed || this.relayIssue || this.error || this.timer || state.phase !== 'closing' || state.outputNotBefore === undefined)
+    if (
+      this.closed ||
+      this.relayIssue ||
+      this.error ||
+      this.timer ||
+      this.submittingOutputs ||
+      state.phase !== 'closing' ||
+      state.outputNotBefore === undefined
+    )
       return;
     this.timer = setTimeout(
       () => {
         this.timer = undefined;
         if (this.closed || this.relayIssue || this.error) return;
+        this.submittingOutputs = true;
         this.session
           .submitOutput()
           .then(() => {
+            this.submittingOutputs = false;
             this.update();
             this.scheduleOutputs();
           })
-          .catch(() => this.fail('Output registration failed; retry or cancel the round.'));
+          .catch(() => {
+            this.submittingOutputs = false;
+            if (this.terms.v === 6 && clock() + 30 < state.deadline) this.scheduleOutputs(30);
+            else this.fail('Output registration failed; retry or cancel the round.');
+          });
       },
-      Math.max(0, state.outputNotBefore - clock()) * 1000,
+      Math.max(retryAfter, state.outputNotBefore - clock()) * 1000,
     );
+  }
+
+  async refreshAsyncRound(now: number): Promise<void> {
+    if (this.terms.v !== 6 || this.closed || this.error || this.relayIssue) return;
+    const state = this.session.snapshot();
+    if (state.phase === 'joining' || state.phase === 'aborted') return;
+    if (
+      state.phase === 'voting' &&
+      now < state.deadline &&
+      state.closingResponse &&
+      state.closingResponse.voteId === state.voteId &&
+      state.acknowledgedVote !== state.voteId
+    ) {
+      await this.session.vote(state.closingResponse.accept);
+    }
+    if (now >= this.nextSync) {
+      this.nextSync = now + 120;
+      await this.session.requestSync();
+    }
+    if (state.phase === 'signed' && now >= this.nextSignatureRefresh) {
+      await this.session.retrySignatures();
+      this.nextSignatureRefresh = now + 86400;
+    }
+    this.update();
   }
 
   async requestClose(): Promise<void> {
@@ -493,6 +542,14 @@ export async function recoverWalletRounds(wallet: MixingWallet): Promise<Journal
   }
   return result;
 }
+export async function cancelUnsignedAsyncRound(wallet: MixingWallet, poolId: string): Promise<void> {
+  reservedCoins(wallet);
+  const stored = wallet._kilojoinJournals?.[poolId];
+  if (stored?.protocol !== 6 || !['joined', 'review', 'approved'].includes(stored.phase)) throw new Error('Round may already be signed');
+  const round = await Round.restore(stored, wallet.getID(), clock(), BlueApp.getInstance().createKilojoinJournalStore(wallet));
+  await round.cancel();
+}
+
 export async function confirmRecoveredRound(wallet: MixingWallet, poolId: string): Promise<boolean> {
   reservedCoins(wallet);
   const stored = wallet._kilojoinJournals?.[poolId];

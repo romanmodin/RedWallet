@@ -12,7 +12,13 @@ import { useTheme } from '../../components/themes';
 import { useStorage } from '../../hooks/context/useStorage';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { XbtTaprootWallet } from '../../class/wallets/xbt-taproot-wallet';
-import { ClientView, MixingClient, recoverWalletRounds, confirmRecoveredRound } from '../../class/xbt/kilojoin/client';
+import {
+  ClientView,
+  MixingClient,
+  recoverWalletRounds,
+  confirmRecoveredRound,
+  cancelUnsignedAsyncRound,
+} from '../../class/xbt/kilojoin/client';
 import { MixingWallet } from '../../class/xbt/kilojoin/wallet-adapter';
 import { KilojoinRelay } from '../../class/xbt/kilojoin/relay';
 import { LIVE_JOIN_ENABLED, parsePool, Terms, outputCount, V4_ENABLED, V5_ENABLED } from '../../class/xbt/kilojoin/protocol';
@@ -153,7 +159,7 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
     let confirmed = false;
     let pending = false;
     for (const round of rounds) {
-      if (round.phase !== 'uncertain' || !round.reviewedId) continue;
+      if (!['signed', 'uncertain'].includes(round.phase) || !round.reviewedId) continue;
       try {
         if (await confirmRecoveredRound(chosen, round.poolId)) confirmed = true;
         else pending = true;
@@ -335,7 +341,7 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
               {!choices.length && <SettingsFootnote>A local XBT SegWit or Taproot wallet is required.</SettingsFootnote>}
             </View>
             {recovered
-              .filter(j => j.phase === 'uncertain')
+              .filter(j => j.phase === 'uncertain' || j.phase === 'signed')
               .map(j => (
                 <View key={j.poolId} style={card}>
                   <Text style={text}>Previous signed round · coins remain reserved</Text>
@@ -366,17 +372,38 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
             {recovered
               .filter(j => j.protocol === 6 && !['complete', 'aborted'].includes(j.phase))
               .map(j => (
-                <Button
-                  key={j.poolId}
-                  title="Resume asynchronous round"
-                  disabled={busy || !wallet}
-                  onPress={() =>
-                    run(async () => {
-                      if (!wallet) return;
-                      await activePool.start(wallet, onUpdate => MixingClient.resume(wallet, j.poolId, onUpdate));
-                    })
-                  }
-                />
+                <View key={j.poolId} style={card}>
+                  <Button
+                    title="Resume asynchronous round"
+                    disabled={busy || !wallet}
+                    onPress={() =>
+                      run(async () => {
+                        if (!wallet) return;
+                        await activePool.start(wallet, onUpdate => MixingClient.resume(wallet, j.poolId, onUpdate));
+                      })
+                    }
+                  />
+                  {['joined', 'review', 'approved'].includes(j.phase) && (
+                    <Button
+                      title="Cancel unsigned round"
+                      disabled={busy || !wallet}
+                      onPress={() =>
+                        Alert.alert('Cancel this round?', 'Your unsigned inputs will be released.', [
+                          { text: 'Keep round', style: 'cancel' },
+                          {
+                            text: 'Cancel round',
+                            onPress: () =>
+                              run(async () => {
+                                if (!wallet) return;
+                                await cancelUnsignedAsyncRound(wallet, j.poolId);
+                                setRecovered(await recoverWalletRounds(wallet));
+                              }),
+                          },
+                        ])
+                      }
+                    />
+                  )}
+                </View>
               ))}
             <Button
               testID="CoinjoinFindPools"
