@@ -26,7 +26,9 @@ jobs:
       - name: Install the app on a disposable simulator without opening it
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 104bf186bb0739ae49b4ee8ff6f0d7b44e200b60
+          app_source=104bf186bb0739ae49b4ee8ff6f0d7b44e200b60
+          git fetch --no-tags --depth=1 origin "$app_source"
+          test "$(git diff --name-only "$app_source" HEAD)" = .github/workflows/issue339-simulator-reset.yml
           brew tap wix/brew
           brew trust wix/brew
           brew install applesimutils
