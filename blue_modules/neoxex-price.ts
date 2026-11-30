@@ -80,7 +80,9 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
   if (body.length > MAX_RESPONSE_CHARACTERS) return invalidQuote(label);
   const data: unknown = JSON.parse(body);
   if (market === XBT_MARKET) {
-    if (!isRecord(data) || data.symbol !== market.pair || data.primaryTicker !== 'BTCB2' || data.isActive !== true || data.isPaused !== false ||
+    if (!isRecord(data) || data.symbol !== market.pair || data.primaryTicker !== 'BTCB2' ||
+        data.primaryAsset !== '6a9ac7b05eba1fc0c907c964' || data.secondaryAsset !== '64367cb8fff6d79a1a316869' ||
+        data.isActive !== true || data.isPaused !== false ||
         typeof data.lastPrice !== 'string' || typeof data.lastTradeAt !== 'number') return invalidQuote(label);
     try {
       return market.createQuote(data.lastPrice, data.lastTradeAt, Date.now());

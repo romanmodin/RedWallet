@@ -6,6 +6,7 @@ export const XBT_PRICE_STORAGE_KEY = 'xbtDisplayPrice.v1';
 export type XbtPriceSource = 'manual' | 'neoxex' | 'nonkyc';
 export interface XbtPriceQuote {
   source: XbtPriceSource;
+  pair?: 'BTCB2_USDT';
   pricePerXbt: string;
   currency: string;
   updatedAt: number;
@@ -48,6 +49,7 @@ export function createExchangeQuote(source: 'neoxex' | 'nonkyc', pricePerXbt: st
   ) {
     throw new Error('Invalid quote fetch time.');
   }
+  if (source === 'nonkyc') return { ...quote, source, fetchedAt, pair: 'BTCB2_USDT' };
   return { ...quote, source, fetchedAt };
 }
 
@@ -57,7 +59,7 @@ function validateStoredQuote(value: unknown): XbtPriceQuote {
   if (typeof quote.pricePerXbt !== 'string' || typeof quote.currency !== 'string' || typeof quote.updatedAt !== 'number') {
     throw new Error('Invalid XBT quote.');
   }
-  if (quote.source === 'nonkyc' && quote.currency === 'USDT' && typeof quote.fetchedAt === 'number') return createExchangeQuote('nonkyc', quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
+  if (quote.source === 'nonkyc' && quote.pair === 'BTCB2_USDT' && quote.currency === 'USDT' && typeof quote.fetchedAt === 'number') return createExchangeQuote('nonkyc', quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
   if (quote.source === 'manual') return createManualXbtPriceQuote(quote.pricePerXbt, quote.currency, quote.updatedAt);
   if (quote.source === 'neoxex' && quote.currency === 'USDC' && typeof quote.fetchedAt === 'number') {
     return createNeoxexXbtPriceQuote(quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);

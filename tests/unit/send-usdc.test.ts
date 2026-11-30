@@ -11,6 +11,7 @@ const btc = {
 };
 const xbt = {
   source: 'nonkyc' as const,
+  pair: 'BTCB2_USDT' as const,
   currency: 'USDT',
   pricePerXbt: '275',
   updatedAt: now,
@@ -27,6 +28,7 @@ test('whole sat conversion rounds down without rounding an almost-integral quoti
 test('XBT and SHA-256 use their own USDC markets', () => {
   expect(usdcToSendSats('275', toSendUsdcQuote('XBT', xbt, now), 'XBT', now)).toBe('100000000');
   expect(() => usdcToSendSats('275', quote, 'XBT', now)).toThrow(/quote is required/);
+  expect(() => toSendUsdcQuote('XBT', { ...xbt, pair: undefined }, now)).toThrow(/market/);
   expect(() => toSendUsdcQuote('BTC', xbt, now)).toThrow();
   expect(() => toSendUsdcQuote('XBT', btc, now)).toThrow();
   expect(() => toSendUsdcQuote('XBT', { ...xbt, source: 'manual' }, now)).toThrow(/unavailable/);

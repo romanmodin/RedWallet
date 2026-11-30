@@ -57,7 +57,7 @@ export function toSendUsdcQuote(asset: SendAsset, quote: BtcUsdcPriceQuote | Xbt
     throw new Error(`${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} price is unavailable.`);
   }
   const btc = 'pricePerBtc' in quote;
-  if ((asset === 'BTC') !== btc || (btc && quote.pair !== 'BTC_USDC')) throw new Error('Wrong USDC market.');
+  if ((asset === 'BTC') !== btc || quote.pair !== (btc ? 'BTC_USDC' : 'BTCB2_USDT')) throw new Error('Wrong exchange market.');
   const result: SendUsdcQuote = {
     asset,
     source: asset === 'BTC' ? 'neoxex' : 'nonkyc',
