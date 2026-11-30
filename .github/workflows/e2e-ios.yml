@@ -21,3 +21,8 @@ jobs:
           unzip app.zip BlueWallet.app.tar.gz
       - run: npm ci
       - run: bash .github/scripts/private-reference-ios.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: private-reference-simulator-result
+          path: private-reference-receipt.json
+          if-no-files-found: error

@@ -14,6 +14,7 @@ class Reference(BaseHTTPRequestHandler):
             return
         if (directory / 'disconnect-reference').exists():
             self.send_error(503)
+            (directory / "disconnected-response-served").touch()
             return
         tip = json.loads((directory / 'reference-fixture.json').read_text())
         body = json.dumps(dict(**tip, challenge=nonce)).encode()

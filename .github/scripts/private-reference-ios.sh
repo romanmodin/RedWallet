@@ -13,9 +13,7 @@ trap 'xcrun simctl delete "$sim"; rm -rf "$temp"' EXIT
 xcrun simctl boot "$sim"
 xcrun simctl bootstatus "$sim" -b
 xcrun simctl keychain "$sim" add-root-cert "$temp/root.cer"
-xcrun simctl install "$sim" "$app"
-dir=$(xcrun simctl get_app_container "$sim" "$id" data)
-python3 tests/native/private-reference-server.py "$dir/Documents" "$temp/cert" "$temp/key" "$temp/port" &
+python3 tests/native/private-reference-server.py "$temp/documents" "$temp/cert" "$temp/key" "$temp/port" &
 pid=$!
 trap 'kill "$pid" || true; xcrun simctl delete "$sim"; rm -rf "$temp"' EXIT
 for i in {1..30}; do [[ -s "$temp/port" ]] && break; sleep 1; done
@@ -24,8 +22,12 @@ node node_modules/react-native/cli.js bundle --platform ios --dev false --config
 node_modules/hermes-compiler/hermesc/osx-bin/hermesc -O -emit-binary -out "$app/main.jsbundle" "$temp/probe.js"
 codesign --force --sign - "$app"
 xcrun simctl install "$sim" "$app"
-test "$dir" = "$(xcrun simctl get_app_container "$sim" "$id" data)"
+dir=$(xcrun simctl get_app_container "$sim" "$id" data)
+test -d "$dir/Documents"
+ln -s "$dir/Documents" "$temp/documents"
 xcrun simctl launch "$sim" "$id"
 for i in {1..120}; do [[ -s "$dir/Documents/personal-result.json" ]] && break; sleep 1; done
 cat "$dir/Documents/personal-result.json"
 jq -e '.protectedRequestPassed and .disconnectedRequestBlocked and .calls >= 2' "$dir/Documents/personal-result.json"
+test -f "$temp/documents/disconnected-response-served"
+jq --arg source '104bf186bb0739ae49b4ee8ff6f0d7b44e200b60' --arg driver "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '. + {appSource:$source, artifact:15378686048, driver:$driver, run:$run, referenceReturned503:true}' "$dir/Documents/personal-result.json" > private-reference-receipt.json
