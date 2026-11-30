@@ -6,9 +6,9 @@ import { BitcoinUnit } from '../models/bitcoinUnits';
 export type SendAsset = 'BTC' | 'XBT';
 export interface SendUsdcQuote {
   asset: SendAsset;
-  source: 'neoxex';
-  pair: 'BTC_USDC' | 'BTCB2_USDC';
-  currency: 'USDC';
+  source: 'neoxex' | 'nonkyc';
+  pair: 'BTC_USDC' | 'BTCB2_USDT';
+  currency: 'USDC' | 'USDT';
   pricePerCoin: string;
   updatedAt: number;
   fetchedAt: number;
@@ -25,11 +25,11 @@ export function validateSendUsdcQuote(quote: SendUsdcQuote, asset: SendAsset, no
   if (
     !quote ||
     quote.asset !== asset ||
-    quote.source !== 'neoxex' ||
-    quote.pair !== (asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDC') ||
-    quote.currency !== 'USDC'
+    quote.source !== (asset === 'BTC' ? 'neoxex' : 'nonkyc') ||
+    quote.pair !== (asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDT') ||
+    quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')
   )
-    throw new Error(`A NeoxEX ${asset}/USDC quote is required.`);
+    throw new Error(`A ${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} quote is required.`);
   if (
     !Number.isSafeInteger(now) ||
     !Number.isSafeInteger(quote.updatedAt) ||
@@ -42,27 +42,27 @@ export function validateSendUsdcQuote(quote: SendUsdcQuote, asset: SendAsset, no
     now - quote.updatedAt >= QUOTE_MAX_AGE ||
     now - quote.fetchedAt >= QUOTE_MAX_AGE
   )
-    throw new Error('USDC quote is stale. Refresh the quote or enter the coin amount.');
+    throw new Error('Exchange quote is stale. Refresh the quote or enter the coin amount.');
   if (typeof quote.pricePerCoin !== 'string' || quote.pricePerCoin.length > 64 || !decimal.test(quote.pricePerCoin)) {
-    throw new Error('Invalid USDC quote.');
+    throw new Error('Invalid exchange quote.');
   }
   const price = new BigNumber(quote.pricePerCoin);
   if (!price.isFinite() || price.lte(0) || price.gt('1000000000000') || (price.decimalPlaces() ?? 0) > 12) {
-    throw new Error('Invalid USDC quote.');
+    throw new Error('Invalid exchange quote.');
   }
 }
 
 export function toSendUsdcQuote(asset: SendAsset, quote: BtcUsdcPriceQuote | XbtPriceQuote | null, now = Date.now()): SendUsdcQuote {
-  if (!quote || quote.source !== 'neoxex' || quote.currency !== 'USDC') {
-    throw new Error(`NeoxEX ${asset}/USDC price is unavailable.`);
+  if (!quote || quote.source !== (asset === 'BTC' ? 'neoxex' : 'nonkyc') || quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')) {
+    throw new Error(`${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} price is unavailable.`);
   }
   const btc = 'pricePerBtc' in quote;
   if ((asset === 'BTC') !== btc || (btc && quote.pair !== 'BTC_USDC')) throw new Error('Wrong USDC market.');
   const result: SendUsdcQuote = {
     asset,
-    source: 'neoxex',
-    pair: asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDC',
-    currency: 'USDC',
+    source: asset === 'BTC' ? 'neoxex' : 'nonkyc',
+    pair: asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDT',
+    currency: asset === 'BTC' ? 'USDC' : 'USDT',
     pricePerCoin: btc ? quote.pricePerBtc : quote.pricePerXbt,
     updatedAt: quote.updatedAt,
     fetchedAt: quote.fetchedAt ?? 0,
@@ -73,7 +73,7 @@ export function toSendUsdcQuote(asset: SendAsset, quote: BtcUsdcPriceQuote | Xbt
 
 export function usdcToSendSats(text: string, quote: SendUsdcQuote, asset: SendAsset, now = Date.now()): string {
   validateSendUsdcQuote(quote, asset, now);
-  if (text.length > 64 || !decimal.test(text)) throw new Error('Enter a valid USDC amount.');
+  if (text.length > 64 || !decimal.test(text)) throw new Error('Enter a valid quote amount.');
   const sats = new BigNumber(text).times(100000000).dividedToIntegerBy(quote.pricePerCoin);
   if (!sats.isFinite() || sats.lt(0) || sats.gt(MAX_SATS)) throw new Error('Amount is out of range.');
   return sats.toFixed(0);
@@ -98,7 +98,7 @@ export function validateUsdcSendRecipient(
   asset: SendAsset,
   now = Date.now(),
 ): void {
-  if (recipient.usdcRefreshing) throw new Error('Wait for the USDC quote to finish refreshing.');
+  if (recipient.usdcRefreshing) throw new Error('Wait for the exchange quote to finish refreshing.');
   if (!recipient.usdcEntry) return;
   const expected = usdcToSendSats(recipient.usdcEntry.text, recipient.usdcEntry.quote, asset, now);
   if (
@@ -106,5 +106,5 @@ export function validateUsdcSendRecipient(
     !new BigNumber(recipient.amount ?? '').eq(expected) ||
     !new BigNumber(recipient.amountSats ?? '').eq(expected)
   )
-    throw new Error('USDC conversion changed. Review the amount again.');
+    throw new Error('Exchange conversion changed. Review the amount again.');
 }

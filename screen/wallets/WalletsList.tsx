@@ -112,7 +112,7 @@ const WalletsList: React.FC = () => {
   const currentWalletIndex = useRef<number>(0);
   const { registerTransactionsHandler, unregisterTransactionsHandler } = useMenuElements();
   const { wallets, getTransactions, refreshAllWalletTransactions } = useStorage();
-  const { isTotalBalanceEnabled, isElectrumDisabled, xbtPriceQuote, refreshNeoxexXbtPriceQuote, refreshNeoxexBtcPriceQuote } =
+  const { isTotalBalanceEnabled, isElectrumDisabled, xbtPriceQuote, refreshNonkycXbtPriceQuote, refreshNeoxexBtcPriceQuote } =
     useSettings();
   const { width, fontScale } = useWindowDimensions();
   const selectedSkin = useArtworkSkinSelection();
@@ -197,10 +197,10 @@ const WalletsList: React.FC = () => {
   const onRefresh = useCallback(() => {
     console.debug('WalletsList onRefresh');
     if (wallets.some(isBtcWallet)) refreshNeoxexBtcPriceQuote().catch(() => {});
-    if (xbtPriceQuote?.source === 'neoxex') refreshNeoxexXbtPriceQuote().catch(() => {});
+    if ((xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc')) refreshNonkycXbtPriceQuote().catch(() => {});
     return refreshTransactions();
     // Optimized for Mac option doesn't like RN Refresh component. Menu Elements now handles it for macOS
-  }, [refreshTransactions, wallets, xbtPriceQuote?.source, refreshNeoxexXbtPriceQuote, refreshNeoxexBtcPriceQuote]);
+  }, [refreshTransactions, wallets, xbtPriceQuote?.source, refreshNonkycXbtPriceQuote, refreshNeoxexBtcPriceQuote]);
 
   useEffect(() => {
     const screenKey = route.name;

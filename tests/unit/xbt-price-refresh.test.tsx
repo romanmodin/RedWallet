@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react-native';
 import { AppState, AppStateStatus, Text } from 'react-native';
 import { useXbtDisplayPrice } from '../../hooks/useXbtDisplayPrice';
-import { fetchNeoxexPrice } from '../../blue_modules/neoxex-price';
+import { fetchNonkycPrice } from '../../blue_modules/neoxex-price';
 import {
   XbtPriceQuote,
   createNeoxexXbtPriceQuote,
@@ -13,7 +13,7 @@ import {
   formatXbtQuoteEstimate,
 } from '../../blue_modules/xbt-price';
 
-jest.mock('../../blue_modules/neoxex-price', () => ({ fetchNeoxexPrice: jest.fn() }));
+jest.mock('../../blue_modules/neoxex-price', () => ({ fetchNonkycPrice: jest.fn() }));
 jest.mock('../../blue_modules/xbt-price', () => ({
   ...jest.requireActual('../../blue_modules/xbt-price'),
   loadXbtPriceQuote: jest.fn(),
@@ -23,7 +23,7 @@ jest.mock('../../blue_modules/xbt-price', () => ({
 const load = jest.mocked(loadXbtPriceQuote);
 const save = jest.mocked(saveXbtPriceQuote);
 const clear = jest.mocked(clearSavedXbtPriceQuote);
-const fetchPrice = jest.mocked(fetchNeoxexPrice);
+const fetchPrice = jest.mocked(fetchNonkycPrice);
 const NOW = Date.UTC(2026, 9, 8, 12);
 const initialState = AppState.currentState;
 let changed: (state: AppStateStatus) => void;
@@ -107,7 +107,7 @@ test('a background launch waits for foreground and shares an in-flight refresh',
   expect(fetchPrice).toHaveBeenCalledTimes(1);
   let manualRequest!: Promise<void>;
   act(() => {
-    manualRequest = current.refreshNeoxexXbtPriceQuote();
+    manualRequest = current.refreshNonkycXbtPriceQuote();
   });
   expect(fetchPrice).toHaveBeenCalledTimes(1);
   await act(async () => {

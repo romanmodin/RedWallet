@@ -15,7 +15,7 @@ jest.mock('../../hooks/context/useSettings', () => ({
     xbtPriceQuote: mockQuote,
     saveManualXbtPriceQuote: mockSave,
     clearXbtPriceQuote: mockClear,
-    refreshNeoxexXbtPriceQuote: mockRefresh,
+    refreshNonkycXbtPriceQuote: mockRefresh,
   }),
 }));
 jest.mock('../../components/themes', () => {
@@ -83,7 +83,7 @@ describe('XBT price settings', () => {
     expect(getByTestId('XbtPriceInput').props.editable).toBe(true);
     expect(getByTestId('XbtQuoteCurrencyInput').props.editable).toBe(true);
     for (const id of ['RefreshNeoxexXbtPrice', 'SaveXbtPrice', 'ClearXbtPrice']) expect(getByTestId(id)).toBeEnabled();
-    expect(getByTestId('XbtPriceStatus')).toHaveTextContent('Refreshed from NeoxEX');
+    expect(getByTestId('XbtPriceStatus')).toHaveTextContent('Refreshed from NonKYC');
   });
 
   it('retains the saved quote and shows a useful error when a requested refresh fails', async () => {
@@ -94,7 +94,7 @@ describe('XBT price settings', () => {
       fireEvent.press(getByTestId('RefreshNeoxexXbtPrice'));
     });
 
-    expect(getByTestId('XbtPriceError')).toHaveTextContent('Unable to refresh from NeoxEX: NeoxEX is unavailable');
+    expect(getByTestId('XbtPriceError')).toHaveTextContent('Unable to refresh from NonKYC: NeoxEX is unavailable');
     expect(getByTestId('XbtPriceSavedQuote')).toHaveTextContent('1 XBT = 0.025 USD');
     expect(getByTestId('XbtPriceSource')).toHaveTextContent('Source: Manual');
     expect(getByTestId('XbtPriceInput').props.value).toBe('0.025');
