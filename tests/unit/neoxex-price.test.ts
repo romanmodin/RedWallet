@@ -3,7 +3,16 @@ import { fetchNonkycPrice, NONKYC_PRICE_ENDPOINT } from '../../blue_modules/neox
 jest.mock('../../blue_modules/currency', () => ({ GROUP_IO_BLUEWALLET: 'group.com.romanmodin.redwallet' }));
 
 const NOW = Date.parse('2026-09-28T18:32:19.000Z');
-const TRADE = { symbol: 'BTCB2/USDT', primaryTicker: 'BTCB2', primaryAsset: '6a9ac7b05eba1fc0c907c964', secondaryAsset: '64367cb8fff6d79a1a316869', isActive: true, isPaused: false, lastPrice: '342.83', lastTradeAt: NOW - 60000 };
+const TRADE = {
+  symbol: 'BTCB2/USDT',
+  primaryTicker: 'BTCB2',
+  primaryAsset: '6a9ac7b05eba1fc0c907c964',
+  secondaryAsset: '64367cb8fff6d79a1a316869',
+  isActive: true,
+  isPaused: false,
+  lastPrice: '342.83',
+  lastTradeAt: NOW - 60000,
+};
 const payload = () => ({ ...TRADE });
 
 function response(body: unknown = payload(), status = 200, contentLength: string | null = null) {

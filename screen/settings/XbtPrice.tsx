@@ -85,7 +85,8 @@ const XbtPrice: React.FC = () => {
   }, [refreshNonkycXbtPriceQuote]);
 
   const inputStyle = [styles.input, { color: colors.foregroundColor, borderColor: colors.formBorder }];
-  const isStale = (xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc') && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
+  const isStale =
+    (xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc') && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
   const operationError = error ? (
     <Text testID="XbtPriceError" accessibilityLiveRegion="polite" style={styles.error}>
       {error}
@@ -174,9 +175,17 @@ const XbtPrice: React.FC = () => {
               <Text testID="XbtPriceSavedQuote" style={[styles.savedQuote, { color: colors.foregroundColor }]}>
                 1 XBT = {xbtPriceQuote.pricePerXbt} {xbtPriceQuote.currency}
               </Text>
-              <SettingsFootnote testID="XbtPriceSource">Source: {(xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc') ? (xbtPriceQuote.source === 'nonkyc' ? 'NonKYC' : 'NeoxEX') : 'Manual'}</SettingsFootnote>
+              <SettingsFootnote testID="XbtPriceSource">
+                Source:{' '}
+                {xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc'
+                  ? xbtPriceQuote.source === 'nonkyc'
+                    ? 'NonKYC'
+                    : 'NeoxEX'
+                  : 'Manual'}
+              </SettingsFootnote>
               <SettingsFootnote testID="XbtPriceTimestamp">
-                {(xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc') ? 'Last trade' : 'Updated'}: {new Date(xbtPriceQuote.updatedAt).toLocaleString()}
+                {xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc' ? 'Last trade' : 'Updated'}:{' '}
+                {new Date(xbtPriceQuote.updatedAt).toLocaleString()}
               </SettingsFootnote>
               {isStale && (
                 <SettingsFootnote testID="XbtPriceStale" style={styles.help}>

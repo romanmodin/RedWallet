@@ -33,11 +33,6 @@ export function createManualXbtPriceQuote(pricePerXbt: string, currency: string,
   return { source: 'manual', pricePerXbt: price.toFixed(), currency: quoteCurrency, updatedAt: now };
 }
 
-/** NeoxEX quotes are USDC per XBT; their update time is the trade time, not request time. */
-export function createNeoxexXbtPriceQuote(pricePerXbt: string, tradeTime: number, fetchedAt = Date.now()): XbtPriceQuote {
-  return createExchangeQuote('neoxex', pricePerXbt, tradeTime, fetchedAt);
-}
-
 export function createExchangeQuote(source: 'neoxex' | 'nonkyc', pricePerXbt: string, tradeTime: number, fetchedAt: number): XbtPriceQuote {
   const quote = createManualXbtPriceQuote(pricePerXbt, source === 'nonkyc' ? 'USDT' : 'USDC', tradeTime);
   if (
@@ -53,13 +48,19 @@ export function createExchangeQuote(source: 'neoxex' | 'nonkyc', pricePerXbt: st
   return { ...quote, source, fetchedAt };
 }
 
+/** NeoxEX quotes are USDC per XBT; their update time is the trade time, not request time. */
+export function createNeoxexXbtPriceQuote(pricePerXbt: string, tradeTime: number, fetchedAt = Date.now()): XbtPriceQuote {
+  return createExchangeQuote('neoxex', pricePerXbt, tradeTime, fetchedAt);
+}
+
 function validateStoredQuote(value: unknown): XbtPriceQuote {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid XBT quote.');
   const quote = value as Partial<XbtPriceQuote>;
   if (typeof quote.pricePerXbt !== 'string' || typeof quote.currency !== 'string' || typeof quote.updatedAt !== 'number') {
     throw new Error('Invalid XBT quote.');
   }
-  if (quote.source === 'nonkyc' && quote.pair === 'BTCB2_USDT' && quote.currency === 'USDT' && typeof quote.fetchedAt === 'number') return createExchangeQuote('nonkyc', quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
+  if (quote.source === 'nonkyc' && quote.pair === 'BTCB2_USDT' && quote.currency === 'USDT' && typeof quote.fetchedAt === 'number')
+    return createExchangeQuote('nonkyc', quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
   if (quote.source === 'manual') return createManualXbtPriceQuote(quote.pricePerXbt, quote.currency, quote.updatedAt);
   if (quote.source === 'neoxex' && quote.currency === 'USDC' && typeof quote.fetchedAt === 'number') {
     return createNeoxexXbtPriceQuote(quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);

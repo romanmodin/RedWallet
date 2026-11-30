@@ -30,7 +30,9 @@ const MAX_FUTURE_SKEW_MS = 60_000;
 class NeoxexPriceError extends Error {}
 
 function invalidQuote(label: string): never {
-  throw new NeoxexPriceError(`${label === 'XBT' ? 'NonKYC' : 'NeoxEX'} returned invalid ${label}/${label === 'XBT' ? 'USDT' : 'USDC'} price data.`);
+  throw new NeoxexPriceError(
+    `${label === 'XBT' ? 'NonKYC' : 'NeoxEX'} returned invalid ${label}/${label === 'XBT' ? 'USDT' : 'USDC'} price data.`,
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -69,8 +71,10 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
     redirect: 'error',
     signal,
   });
-  if (response.status === 429) throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} rate limit reached. Try refreshing later.`);
-  if (!response.ok) throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} price is unavailable. Try refreshing later.`);
+  if (response.status === 429)
+    throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} rate limit reached. Try refreshing later.`);
+  if (!response.ok)
+    throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} price is unavailable. Try refreshing later.`);
   const declaredLength = response.headers.get('content-length');
   if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_RESPONSE_CHARACTERS)) {
     return invalidQuote(label);
@@ -80,10 +84,18 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
   if (body.length > MAX_RESPONSE_CHARACTERS) return invalidQuote(label);
   const data: unknown = JSON.parse(body);
   if (market === XBT_MARKET) {
-    if (!isRecord(data) || data.symbol !== market.pair || data.primaryTicker !== 'BTCB2' ||
-        data.primaryAsset !== '6a9ac7b05eba1fc0c907c964' || data.secondaryAsset !== '64367cb8fff6d79a1a316869' ||
-        data.isActive !== true || data.isPaused !== false ||
-        typeof data.lastPrice !== 'string' || typeof data.lastTradeAt !== 'number') return invalidQuote(label);
+    if (
+      !isRecord(data) ||
+      data.symbol !== market.pair ||
+      data.primaryTicker !== 'BTCB2' ||
+      data.primaryAsset !== '6a9ac7b05eba1fc0c907c964' ||
+      data.secondaryAsset !== '64367cb8fff6d79a1a316869' ||
+      data.isActive !== true ||
+      data.isPaused !== false ||
+      typeof data.lastPrice !== 'string' ||
+      typeof data.lastTradeAt !== 'number'
+    )
+      return invalidQuote(label);
     try {
       return market.createQuote(data.lastPrice, data.lastTradeAt, Date.now());
     } catch {

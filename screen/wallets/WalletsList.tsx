@@ -197,7 +197,7 @@ const WalletsList: React.FC = () => {
   const onRefresh = useCallback(() => {
     console.debug('WalletsList onRefresh');
     if (wallets.some(isBtcWallet)) refreshNeoxexBtcPriceQuote().catch(() => {});
-    if ((xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc')) refreshNonkycXbtPriceQuote().catch(() => {});
+    if (xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc') refreshNonkycXbtPriceQuote().catch(() => {});
     return refreshTransactions();
     // Optimized for Mac option doesn't like RN Refresh component. Menu Elements now handles it for macOS
   }, [refreshTransactions, wallets, xbtPriceQuote?.source, refreshNonkycXbtPriceQuote, refreshNeoxexBtcPriceQuote]);
