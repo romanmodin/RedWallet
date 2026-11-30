@@ -9,13 +9,30 @@ async function probe() {
   const fixture = syntheticMinedRequest({preparedHardwareRequest:true});
   await FS.writeFile(dir + '/reference-fixture.json', JSON.stringify(await fixture.readTip()));
   let calls = 0;
-  const read = () => NativeModules.RedWalletSeparationHTTP.readXbtTip('personal-lab-' + (++calls));
+  let successfulReads = 0;
+  let nativeErrorCode;
+  const read = async () => {
+    try {
+      const tip = await NativeModules.RedWalletSeparationHTTP.readXbtTip('personal-lab-' + (++calls));
+      successfulReads++;
+      return tip;
+    } catch (error) {
+      nativeErrorCode = error.code;
+      throw error;
+    }
+  };
   const check = () => verifyMinedRequestFunding(fixture.request, fixture.collect, read, () => {});
   await check();
+  if (successfulReads !== 2 || calls !== 2) throw new Error('Expected two successful reference reads before disconnect');
   await FS.writeFile(dir + '/disconnect-reference', '1');
-  try { await check(); } catch (error) {
-    if (error.code !== 'proof_tip_failed') throw error;
-    return {protectedRequestPassed:true, disconnectedRequestBlocked:true, calls};
+  try {
+    await check();
+  } catch (error) {
+    if (
+      error.message !== 'Coin separation could not be verified. Standard signing is blocked.' ||
+      nativeErrorCode !== 'proof_tip_failed' || calls !== 3 || successfulReads !== 2
+    ) throw error;
+    return {protectedRequestPassed: true, disconnectedRequestBlocked: true, calls, successfulReads, nativeErrorCode, signingError: error.message};
   }
   throw new Error('Disconnected request passed');
 }

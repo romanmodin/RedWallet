@@ -28,6 +28,6 @@ ln -s "$dir/Documents" "$temp/documents"
 xcrun simctl launch "$sim" "$id"
 for i in {1..120}; do [[ -s "$dir/Documents/personal-result.json" ]] && break; sleep 1; done
 cat "$dir/Documents/personal-result.json"
-jq -e '.protectedRequestPassed and .disconnectedRequestBlocked and .calls >= 2' "$dir/Documents/personal-result.json"
+jq -e '.protectedRequestPassed and .disconnectedRequestBlocked and .calls == 3 and .successfulReads == 2 and .nativeErrorCode == "proof_tip_failed"' "$dir/Documents/personal-result.json"
 test -f "$temp/documents/disconnected-response-served"
 jq --arg source '104bf186bb0739ae49b4ee8ff6f0d7b44e200b60' --arg driver "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" '. + {appSource:$source, artifact:15378686048, driver:$driver, run:$run, referenceReturned503:true}' "$dir/Documents/personal-result.json" > private-reference-receipt.json
