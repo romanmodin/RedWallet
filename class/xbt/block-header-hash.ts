@@ -58,7 +58,7 @@ export function xbtV2BlockHash(header: Buffer): string {
 
 // Ordered newest first. The reward header is supplied by the caller's chain
 // anchor; its previous-block commitment binds every timestamp used for MTP.
-export function rewardParentMedianTime(reward: Buffer, parents: readonly string[]): number {
+export function authenticatedParentTimes(reward: Buffer, parents: readonly string[]): number[] {
   if (parents.length !== 11) throw new Error('Missing XBT reward parent history');
   let child = reward;
   const times: number[] = [];
@@ -79,5 +79,9 @@ export function rewardParentMedianTime(reward: Buffer, parents: readonly string[
     times.push((parent.readUInt32LE(68) + offset) % 0x100000000);
     child = parent;
   }
-  return times.sort((a, b) => a - b)[5];
+  return times;
+}
+
+export function rewardParentMedianTime(reward: Buffer, parents: readonly string[]): number {
+  return authenticatedParentTimes(reward, parents).sort((a, b) => a - b)[5];
 }
