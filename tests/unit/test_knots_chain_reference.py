@@ -19,6 +19,7 @@ class ExactTipTests(unittest.TestCase):
         self.snapshot = dict(chain='main', blocks=980000, headers=980000,
                              bestblockhash='a' * 64, initialblockdownload=False, time=self.now)
         self.checkpoint = reference.FORK_HASH
+        self.network = dict(networkactive=True, connections=2)
         self.calls = []
         for mocked in [patch.object(reference.time, 'time', return_value=self.now),
                        patch.object(reference, 'rpc', side_effect=self.read)]:
@@ -31,6 +32,8 @@ class ExactTipTests(unittest.TestCase):
             return self.checkpoint
         if method == 'getblockchaininfo' and not args:
             return json.dumps(self.snapshot)
+        if method == 'getnetworkinfo' and not args:
+            return json.dumps(self.network)
         self.fail(f'Unexpected RPC: {method}')
 
     def test_tip_http_reads_fresh_snapshot_and_binds_each_challenge(self):
@@ -60,6 +63,11 @@ class ExactTipTests(unittest.TestCase):
                               'height=980000&challenge=' + 'a' * 32]:
                     self.assertEqual(get(query)[0], 400)
                 self.assertEqual(len(self.calls), calls)
+                with patch.dict(self.network, connections=0):
+                    status, _, body = get('tip=1&challenge=' + '3' * 32)
+                    self.assertEqual(status, 503)
+                    self.assertNotIn(b'bestblockhash', body)
+                    self.assertNotIn(self.snapshot['bestblockhash'].encode(), body)
             finally:
                 server.shutdown()
                 thread.join()
@@ -68,7 +76,18 @@ class ExactTipTests(unittest.TestCase):
         for block_hash in ['a' * 64, 'b' * 64]:
             self.snapshot['bestblockhash'] = block_hash
             self.assertEqual(reference.current_tip(), {'height': 980000, 'hash': block_hash})
-        self.assertEqual(self.calls, [('getblockhash', (reference.FORK,)), ('getblockchaininfo', ())] * 2)
+        self.assertEqual(self.calls, [('getblockhash', (reference.FORK,)), ('getblockchaininfo', ()), ('getnetworkinfo', ())] * 2)
+
+    def test_recent_tip_is_unavailable_after_reference_loses_its_peers(self):
+        self.assertEqual(reference.current_tip()['height'], self.snapshot['blocks'])
+        for network in ({'networkactive': False, 'connections': 1},
+                        {'networkactive': True, 'connections': 0},
+                        {'networkactive': True, 'connections': True},
+                        {'networkactive': 1, 'connections': 1},
+                        {'networkactive': True}, {}):
+            with self.subTest(network=network), patch.object(self, 'network', network):
+                with self.assertRaises(ConnectionError):
+                    reference.current_tip()
 
     def test_wrong_fork_is_rejected_before_tip_read(self):
         self.checkpoint = 'f' * 64

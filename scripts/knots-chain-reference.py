@@ -55,6 +55,11 @@ def current_tip():
             or type(tip_time) is not int or not now - 10800 <= tip_time <= now + 7200
             or not isinstance(block_hash, str) or not re.fullmatch('[a-f0-9]{64}', block_hash)):
         raise ValueError('Current XBT tip unavailable')
+    # A disconnected node can retain a recent tip and report matching block and header heights.
+    network = json.loads(rpc('getnetworkinfo'))
+    connections = network.get('connections')
+    if network.get('networkactive') is not True or type(connections) is not int or connections < 1:
+        raise ConnectionError('XBT reference is disconnected')
     return {'height': height, 'hash': block_hash}
 
 
