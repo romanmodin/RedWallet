@@ -51,7 +51,7 @@ export class WalletJournalStore implements JournalStore {
       const allowed: Record<Journal['phase'], Journal['phase'][]> = {
         joined: ['joined', 'review', 'aborted'],
         review: ['review', 'approved', 'aborted'],
-        approved: ['signed', 'aborted'],
+        approved: previous.protocol === 6 ? ['review', 'signed', 'aborted'] : ['signed', 'aborted'],
         signed: ['uncertain', 'complete'],
         uncertain: ['uncertain', 'complete'],
         aborted: ['aborted'],
@@ -59,6 +59,7 @@ export class WalletJournalStore implements JournalStore {
       };
       if (
         next.attemptId !== previous.attemptId ||
+        next.protocol !== previous.protocol ||
         !allowed[previous.phase].includes(next.phase) ||
         next.deadline !== previous.deadline ||
         (next.reserved.length && JSON.stringify(next.reserved) !== JSON.stringify(previous.reserved)) ||

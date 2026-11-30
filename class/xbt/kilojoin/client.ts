@@ -5,7 +5,8 @@ import ecc from '../../../blue_modules/noble_ecc';
 import * as BlueElectrum from '../../../blue_modules/BlueElectrum';
 import { BlueApp } from '../../blue-app';
 import { parseVerifiedParentTransaction } from '../verified-transaction';
-import { NostrEvent } from './crypto';
+import { NostrEvent, hex } from './crypto';
+import { Seat, parseSeat } from './roster';
 import { changeMessage, LIVE_JOIN_ENABLED, parsePool, Terms, outputCount } from './protocol';
 import { KilojoinRelay, publishIsolated } from './relay';
 import { relayFailureMessage } from './relay-error';
@@ -20,6 +21,17 @@ import { Chain } from '../../../models/bitcoinUnits';
 const ECPair = ECPairFactory(ecc);
 const joining = new WeakSet<MixingWallet>();
 const clock = () => Math.floor(Date.now() / 1000);
+export type MemberContext = {
+  poolEvent: NostrEvent;
+  startedAt: number;
+  joinSecret: string;
+  seat: Seat;
+  maxFee: number;
+  mixAddresses: string[];
+  changeAddress?: string;
+};
+export type SavedMember = { format: 1; member: MemberContext; state: SessionState };
+
 export type ClientView = {
   session: SessionState;
   journal: Journal;
@@ -144,7 +156,6 @@ export class MixingClient {
         () => app.saveToDisk(true),
       ),
       changeAddress = remainder > 0 ? await wallet.getChangeAddressAsync() : undefined;
-    const mixScripts = mixAddresses.map(a => Buffer.from(address.toOutputScript(a)).toString('hex'));
     const changeScript = changeAddress ? Buffer.from(address.toOutputScript(changeAddress)).toString('hex') : '';
     const seat = {
       token_hash: '00'.repeat(32),
@@ -163,11 +174,82 @@ export class MixingClient {
       wallet.getID(),
       terms.id,
       config.selected,
-      Math.min(terms.timeout + 1500, start + 7200),
+      terms.v === 6 ? terms.async.final : Math.min(terms.timeout + 1500, start + 7200),
       start,
       store,
       joinPub,
+      terms.v === 6 ? 6 : undefined,
     );
+    try {
+      const member = {
+        poolEvent: config.poolEvent,
+        startedAt: start,
+        joinSecret: Buffer.from(joinSecret).toString('hex'),
+        seat,
+        maxFee: config.maxFee,
+        mixAddresses,
+        changeAddress,
+      };
+      return await this.attach(wallet, round, terms, member, config.onUpdate, { changeSignature, password: config.password });
+    } catch (error) {
+      await round.cancel();
+      throw error;
+    } finally {
+      joinSecret.fill(0);
+    }
+  }
+
+  static async resume(wallet: MixingWallet, poolId: string, onUpdate: (view: ClientView) => void): Promise<MixingClient> {
+    const app = BlueApp.getInstance();
+    if (joining.has(wallet) || !app.wallets.includes(wallet)) throw new Error('Wallet is unavailable');
+    joining.add(wallet);
+    try {
+      reservedCoins(wallet);
+      const journal = wallet._kilojoinJournals?.[poolId];
+      if (journal?.protocol !== 6 || !journal.attemptId || ['aborted', 'complete'].includes(journal.phase))
+        throw new Error('No saved v6 round');
+      const saved = (await new SessionVault(wallet.getID(), poolId, journal.attemptId).load()) as SavedMember | null;
+      if (saved?.format !== 1 || !saved.member || !saved.state) throw new Error('Saved v6 membership unavailable');
+      const member = saved.member;
+      const terms = parsePool(member.poolEvent, member.startedAt, true, true, true);
+      if (
+        terms.v !== 6 ||
+        terms.id !== poolId ||
+        terms.async.final !== journal.deadline ||
+        terms.script !== wallet.segwitType ||
+        !Array.isArray(member.mixAddresses) ||
+        member.mixAddresses.length !== outputCount(terms) ||
+        member.mixAddresses.some(a => !wallet.weOwnAddress(a)) ||
+        (member.changeAddress && !wallet.weOwnAddress(member.changeAddress))
+      ) {
+        throw new Error('Saved pool or wallet addresses changed');
+      }
+      const seat = parseSeat({ ...member.seat, coin: member.seat.coins[0] }, terms);
+      if (
+        seat.join_pub !== journal.attemptId ||
+        seat.change_script !== (member.changeAddress ? Buffer.from(address.toOutputScript(member.changeAddress)).toString('hex') : '')
+      )
+        throw new Error('Saved participant identity changed');
+      const round = await Round.restore(journal, wallet.getID(), clock(), app.createKilojoinJournalStore(wallet));
+      return await this.attach(wallet, round, terms, { ...member, seat }, onUpdate, { restored: saved.state });
+    } finally {
+      joining.delete(wallet);
+    }
+  }
+
+  private static async attach(
+    wallet: MixingWallet,
+    round: Round,
+    terms: Readonly<Terms>,
+    member: MemberContext,
+    onUpdate: (view: ClientView) => void,
+    action: { changeSignature: string; password?: string } | { restored: SessionState },
+  ): Promise<MixingClient> {
+    const app = BlueApp.getInstance();
+    const { startedAt: start, seat, mixAddresses, changeAddress, maxFee } = member;
+    const joinPub = seat.join_pub,
+      joinSecret = hex(member.joinSecret, 32);
+    const mixScripts = mixAddresses.map(a => Buffer.from(address.toOutputScript(a)).toString('hex'));
     const vault = new SessionVault(wallet.getID(), terms.id, joinPub);
     // Subscribe to the direct welcome first; pool history is unreadable until its key arrives.
     const subscribe = () =>
@@ -190,23 +272,32 @@ export class MixingClient {
         },
       );
     const relay = makeRelay();
-    const session: ParticipantSession = new ParticipantSession(terms, seat, joinSecret, mixScripts, config.maxFee, round, {
-      now: clock,
-      random: nativeEntropy,
-      saveEncrypted: state => vault.save(state),
-      observe: coinsToCheck => observeCoins(coinsToCheck),
-      walletOutpoints: () =>
-        new Set([
-          ...config.selected,
-          ...app.wallets.flatMap(w =>
-            // Lightning wallets inherit this method but their payments have no on-chain outputs.
-            w.chain !== Chain.OFFCHAIN && 'getDerivedUtxoFromOurTransaction' in w
-              ? w.getDerivedUtxoFromOurTransaction(true).map(c => `${c.txid}:${c.vout}`)
-              : [],
-          ),
-        ]),
-      publish: (event, isolated) => (isolated ? publishIsolated(event) : client.relay.publish(event)),
-    });
+    const session: ParticipantSession = new ParticipantSession(
+      terms,
+      seat,
+      joinSecret,
+      mixScripts,
+      maxFee,
+      round,
+      {
+        now: clock,
+        random: nativeEntropy,
+        saveEncrypted: state => vault.save(terms.v === 6 ? { format: 1, member, state } : state),
+        observe: coinsToCheck => observeCoins(coinsToCheck),
+        walletOutpoints: () =>
+          new Set([
+            ...round.snapshot().reserved,
+            ...app.wallets.flatMap(w =>
+              // Lightning wallets inherit this method but their payments have no on-chain outputs.
+              w.chain !== Chain.OFFCHAIN && 'getDerivedUtxoFromOurTransaction' in w
+                ? w.getDerivedUtxoFromOurTransaction(true).map(c => `${c.txid}:${c.vout}`)
+                : [],
+            ),
+          ]),
+        publish: (event, isolated, receipt) => (isolated ? publishIsolated(event, undefined, receipt) : client.relay.publish(event)),
+      },
+      'restored' in action ? action.restored : undefined,
+    );
     const client: MixingClient = new MixingClient(
       terms,
       wallet,
@@ -214,20 +305,20 @@ export class MixingClient {
       round,
       relay,
       makeRelay,
-      config.maxFee,
+      maxFee,
       mixAddresses,
       changeAddress,
-      config.onUpdate,
+      onUpdate,
     );
     try {
       await relay.connect();
       subscribe();
-      await session.sendJoin(changeSignature, config.password);
+      if ('restored' in action) await session.requestSync();
+      else await session.sendJoin(action.changeSignature, action.password);
       client.update();
       return client;
     } catch (error) {
       relay.close();
-      await round.cancel();
       throw error;
     } finally {
       joinSecret.fill(0);
@@ -257,6 +348,7 @@ export class MixingClient {
         relay.subscribe([this.terms.creator, this.terms.public_key], [this.terms.public_key], undefined, resolve);
       });
       if (this.closed || this.relay !== relay) return;
+      if (this.terms.v === 6) await this.session.requestSync();
       this.relayIssue = undefined;
       this.scheduleOutputs();
     } catch {
@@ -351,7 +443,8 @@ export class MixingClient {
       entries.length !== 1 ||
       !Number.isSafeInteger(entries[0].height) ||
       entries[0].height <= 0 ||
-      entries[0].height > tip
+      entries[0].height > tip ||
+      (this.terms.v === 6 && tip - entries[0].height + 1 < 6)
     )
       return false;
     // Keep change frozen to prevent immediate recombination with equal-denomination output.
@@ -428,7 +521,8 @@ export async function confirmRecoveredRound(wallet: MixingWallet, poolId: string
   const heights = addresses.map(a => (history[a] || []).filter(h => h.tx_hash === id));
   if (
     heights.some(h => h.length !== 1 || !Number.isSafeInteger(h[0].height) || h[0].height < 1 || h[0].height > tip) ||
-    new Set(heights.map(h => h[0].height)).size !== 1
+    new Set(heights.map(h => h[0].height)).size !== 1 ||
+    (stored.protocol === 6 && tip - heights[0][0].height + 1 < 6)
   )
     return false;
   const store = BlueApp.getInstance().createKilojoinJournalStore(wallet);

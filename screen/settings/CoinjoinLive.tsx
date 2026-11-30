@@ -15,7 +15,7 @@ import { XbtTaprootWallet } from '../../class/wallets/xbt-taproot-wallet';
 import { ClientView, MixingClient, recoverWalletRounds, confirmRecoveredRound } from '../../class/xbt/kilojoin/client';
 import { MixingWallet } from '../../class/xbt/kilojoin/wallet-adapter';
 import { KilojoinRelay } from '../../class/xbt/kilojoin/relay';
-import { LIVE_JOIN_ENABLED, parsePool, Terms, outputCount } from '../../class/xbt/kilojoin/protocol';
+import { LIVE_JOIN_ENABLED, parsePool, Terms, outputCount, V4_ENABLED, V5_ENABLED } from '../../class/xbt/kilojoin/protocol';
 import { NostrEvent } from '../../class/xbt/kilojoin/crypto';
 import { change, feeShare } from '../../class/xbt/kilojoin/transaction';
 import { Utxo } from '../../class/wallets/types';
@@ -107,7 +107,7 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
     const relay = new KilojoinRelay(
       async event => {
         try {
-          const terms = parsePool(event, Math.floor(Date.now() / 1000));
+          const terms = parsePool(event, Math.floor(Date.now() / 1000), V4_ENABLED, V5_ENABLED, true);
           if (mounted.current && discovery.current === relay)
             setPools(old => (old[terms.id]?.event.created_at > event.created_at ? old : { ...old, [terms.id]: { terms, event } }));
         } catch {
@@ -217,7 +217,9 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
   const visiblePools = Object.values(pools).filter(
     p => p.terms.timeout > Math.floor(Date.now() / 1000) && (!wallet || p.terms.script === wallet.segwitType),
   );
-  const pool = visiblePools.find(p => p.terms.id === poolId),
+  const joinablePools = visiblePools.filter(p => p.terms.v !== 6);
+  const asyncPools = visiblePools.filter(p => p.terms.v === 6);
+  const pool = joinablePools.find(p => p.terms.id === poolId),
     total = coins.filter(c => selected.includes(`${c.txid}:${c.vout}`)).reduce((n, c) => n + c.value, 0);
   const remainder =
     pool && selected.length
@@ -361,6 +363,21 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
                   />
                 </View>
               ))}
+            {recovered
+              .filter(j => j.protocol === 6 && !['complete', 'aborted'].includes(j.phase))
+              .map(j => (
+                <Button
+                  key={j.poolId}
+                  title="Resume asynchronous round"
+                  disabled={busy || !wallet}
+                  onPress={() =>
+                    run(async () => {
+                      if (!wallet) return;
+                      await activePool.start(wallet, onUpdate => MixingClient.resume(wallet, j.poolId, onUpdate));
+                    })
+                  }
+                />
+              ))}
             <Button
               testID="CoinjoinFindPools"
               title={searchState === 'connecting' || searchState === 'searching' ? 'Searching for pools…' : 'Find pools'}
@@ -368,20 +385,22 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
               onPress={() => run(refreshPools)}
             />
             <Text testID="CoinjoinPoolSearchStatus" accessibilityLiveRegion="polite" style={text}>
-              {searchState === 'idle' && 'Find open Kilojoin v3, v4 and v5 pools on relay.kilombino.com.'}
+              {searchState === 'idle' && 'Find open Kilojoin pools on relay.kilombino.com.'}
               {searchState === 'connecting' && 'Connecting to relay.kilombino.com…'}
               {searchState === 'searching' && 'Connected. Checking open pools…'}
               {searchState === 'failed' && 'Pool search failed or disconnected. Tap Find pools to retry.'}
               {searchState === 'ready' &&
-                (visiblePools.length
-                  ? `${visiblePools.length} compatible open pool${visiblePools.length === 1 ? '' : 's'} found. Listening for updates.`
-                  : 'Connected. No compatible open pools right now. A Kilowallet participant must create one; you can search again.')}
+                (joinablePools.length
+                  ? `${joinablePools.length} compatible open pool${joinablePools.length === 1 ? '' : 's'} found. Listening for updates.`
+                  : asyncPools.length
+                    ? 'Connected. Only v6 pools are open.'
+                    : 'Connected. No compatible open pools right now. A Kilowallet participant must create one; you can search again.')}
             </Text>
             <SettingsFootnote>
               Pools may close earlier by vote. The announced deadline is not a guaranteed completion time.
             </SettingsFootnote>
             <View style={card}>
-              {visiblePools.map(p =>
+              {joinablePools.map(p =>
                 pick(
                   `v${p.terms.v}${p.terms.v === 5 ? ' payment pool' : ''} · ${outputCount(p.terms) > 1 ? outputCount(p.terms) + ' × ' : ''}${p.terms.denomination.toLocaleString()} sats · ${p.terms.peers}/${p.terms.max_peers} · ${p.terms.fee_rate} sats/vB${p.terms.private ? ' · Private' : ''}\nAnnounced deadline: ${new Date(p.terms.timeout * 1000).toLocaleString()} · ${poolCountdown(p.terms.timeout, clock)}`,
                   poolId === p.terms.id,
@@ -392,6 +411,12 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
                   p.terms.id,
                 ),
               )}
+              {asyncPools.map(({ terms }) => (
+                <Text key={terms.id} style={text}>
+                  v6 asynchronous pool · {outputCount(terms)} × {terms.denomination.toLocaleString()} sats · {terms.peers}/{terms.max_peers}{' '}
+                  participants · Joining unavailable in this build
+                </Text>
+              ))}
             </View>
             {!!pool?.terms.private && (
               <TextInput
@@ -571,8 +596,8 @@ export default function CoinjoinLive({ experimentalAcknowledged = false }: { exp
             {journal && !['complete', 'aborted'].includes(journal.phase) && (
               <>
                 <SettingsFootnote>
-                  Keep RedWallet open for continuous participation. If your phone suspends it, RedWallet will try to reconnect when you return. A
-                  missed deadline can end the round.
+                  Keep RedWallet open for continuous participation. If your phone suspends it, RedWallet will try to reconnect when you
+                  return. A missed deadline can end the round.
                 </SettingsFootnote>
                 {!!active?.autoIssue && <SettingsFootnote>{active.autoIssue}</SettingsFootnote>}
                 {active?.automatic ? (

@@ -4,7 +4,8 @@ import Keychain from 'react-native-keychain';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha';
 import { hex, utf8Hash } from './crypto';
 import { nativeEntropy } from './wallet-adapter';
-import { SessionState } from './session';
+import type { SessionState } from './session';
+import type { SavedMember } from './client';
 const busy = new Set<string>();
 export class SessionVault {
   private readonly service: string;
@@ -43,7 +44,7 @@ export class SessionVault {
     return key;
   }
 
-  async save(state: SessionState): Promise<void> {
+  async save(state: SessionState | SavedMember): Promise<void> {
     return this.exclusive(async () => {
       const plaintext = Buffer.from(JSON.stringify(state));
       if (plaintext.length > 262144) throw new Error('Session exceeds storage limit');
