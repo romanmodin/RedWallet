@@ -132,6 +132,9 @@ export class ActivePoolController {
       } catch {
         // A retry of an already authorized message can wait for the next foreground tick.
       }
+      // Relay catch-up can replace the review or report an error while we await it.
+      // The next tick rechecks the current view and deadline before acting.
+      return;
     }
     if (!active.automatic || view.error || now >= session.deadline) return;
     try {

@@ -198,16 +198,19 @@ smoke('Native artwork framing and read-only CoinJoin discovery', () => {
         .scroll(250, 'down');
       await element(by.id('CoinjoinFindPools')).tap();
       const deadline = Date.now() + 35000;
+      const searchComplete = status =>
+        status.includes('Listening for updates.') ||
+        status.includes('Connected. No compatible open pools') ||
+        status === 'Connected. Only v6 pools are open.';
       let status = '';
       while (Date.now() < deadline) {
         const attrs = await element(by.id('CoinjoinPoolSearchStatus')).getAttributes();
         status = attrs.label || attrs.text || '';
-        if (status.includes('Listening for updates.') || status.includes('Connected. No compatible open pools')) break;
+        if (searchComplete(status)) break;
         if (status.includes('failed or disconnected')) throw new Error(status);
         await new Promise(resolve => setTimeout(resolve, 500));
       }
-      if (!status.includes('Listening for updates.') && !status.includes('Connected. No compatible open pools'))
-        throw new Error('Pool search never completed: ' + status);
+      if (!searchComplete(status)) throw new Error('Pool search never completed: ' + status);
       await capture('03-pool-discovery', 'portrait', 'CoinjoinLiveScreen');
       console.log('Native read-only pool discovery:', status);
     } finally {
