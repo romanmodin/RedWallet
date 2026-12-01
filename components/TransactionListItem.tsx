@@ -213,12 +213,9 @@ const TransactionListItemComponent: React.FC<TransactionListItemProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPending, item.timestamp, language, arkRowKind]);
 
-  const formattedAmount = useMemo(() => {
-    return hideAmounts
-      ? '••••'
-      : formatBalanceWithoutSuffix(item.value, itemPriceUnit, true).toString() +
-          (isBtcWallet(ownerWallet) ? ` ${itemPriceUnit === BitcoinUnit.BTC ? 'BTC' : 'BTC sats'}` : '');
-  }, [hideAmounts, item.value, itemPriceUnit, ownerWallet]);
+  const amountText = hideAmounts ? '••••' : formatBalanceWithoutSuffix(item.value, itemPriceUnit, true).toString();
+  const btcUnit = !hideAmounts && isBtcWallet(ownerWallet) ? (itemPriceUnit === BitcoinUnit.BTC ? 'BTC' : 'BTC sats') : '';
+  const formattedAmount = btcUnit ? `${amountText} ${btcUnit}` : amountText;
 
   const rowTitle = useMemo(() => {
     if (item.type === 'user_invoice' || item.type === 'payment_request') {
@@ -233,6 +230,16 @@ const TransactionListItemComponent: React.FC<TransactionListItemProps> = ({
     }
     return formattedAmount;
   }, [item, formattedAmount]);
+
+  const displayRowTitle =
+    btcUnit && rowTitle === formattedAmount ? (
+      <>
+        {amountText}
+        <Text style={{ color: colors.sha256Ticker }}>{` ${btcUnit}`}</Text>
+      </>
+    ) : (
+      rowTitle
+    );
 
   const rowTitleStyle = useMemo<TextStyle>(() => {
     let color = colors.successColor;
@@ -589,7 +596,7 @@ const TransactionListItemComponent: React.FC<TransactionListItemProps> = ({
           title={listTitle}
           subtitle={dateLine}
           chevron={false}
-          rightTitle={rowTitle}
+          rightTitle={displayRowTitle}
           rightTitleStyle={rowTitleStyle}
           rightSubtitle={noteForCopy}
           rightSubtitleStyle={styles.rightColumn}
@@ -608,7 +615,7 @@ const TransactionListItemComponent: React.FC<TransactionListItemProps> = ({
             </View>
             <View style={styles.rightColumn}>
               <Text style={[styles.rightTitle, rowTitleStyle]} numberOfLines={1}>
-                {rowTitle}
+                {displayRowTitle}
               </Text>
             </View>
           </View>

@@ -1115,7 +1115,16 @@ const TransactionStatus: React.FC = () => {
           >
             {txValue !== null ? formatBalanceWithoutSuffix(txValue, preferredBalanceUnit, true) : '-'}
             {preferredBalanceUnit !== BitcoinUnit.LOCAL_CURRENCY && (
-              <Text style={[styles.valueUnit, stylesHook.valueUnit]}>
+              <Text
+                style={[
+                  styles.valueUnit,
+                  stylesHook.valueUnit,
+                  isBtcWallet(wallet) &&
+                    preferredBalanceUnit === BitcoinUnit.BTC && {
+                      color: colors.sha256Ticker,
+                    },
+                ]}
+              >
                 {preferredBalanceUnit === BitcoinUnit.BTC ? ` ${walletTicker(wallet)}` : ` ${preferredBalanceUnit}`}
               </Text>
             )}
