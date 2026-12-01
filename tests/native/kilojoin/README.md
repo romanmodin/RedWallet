@@ -94,3 +94,20 @@ observations, not node acceptance or phone reliability.
 ## Asynchronous v6 participant
 
 Set `KILOJOIN_PEER_VERSION=6` when running `run-peer-v5.py` with the Kilowallet source pinned by Kilojoin at `d1fd03b2e06bd04fc19da35df2406f6b771a41cb`. The runner verifies those Kotlin files against the v6 source manifest before compilation. Set `KILOJOIN_V6_RECEIPT` to save the results. With `KILOJOIN_REGTEST_BIN` set, the two cases cover a Native SegWit mix and a Taproot payment pool. Each reconstructs the participant and its journal from serialized state, reconnects over a new loopback socket, and compares the signed bytes against the upstream coordinator. The isolated node disconnects the first confirmation and mines a competing spend of the reserved input to six confirmations. Both cases restore the signed journal and verify that the competing transaction cannot complete the round or release the input. After a second reorganization, only six confirmations of the reviewed transaction complete the round.
+
+### Standalone iPhone foreground check
+
+With the normal iOS build dependencies and pods installed, run
+`bundle exec ruby tests/native/kilojoin/device/build.rb /absolute/derived-data`
+from the repository root on macOS. This compiles an unsigned Release app for
+`iphoneos` under the separate bundle ID `com.romanmodin.kilojoin-foreground-qa`.
+It uses a temporary Xcode project, a dedicated JS entry point, and no wallet
+app groups or extensions. Installing it would require a separately signed
+device build. The PR build step compiles it without signing or upload.
+
+On a provisioned device, open **KiloJoin QA** and wait for **Ready**. Go to the
+Home Screen and reopen the app within two minutes without force-quitting.
+**Passed** requires a signed synthetic decline on the initial loopback connection,
+a background transition, an authenticated sync on a new connection, and the
+same process reading the delayed creator acknowledgement back from its encrypted
+vault with the original input still reserved. Relaunching starts a new test.
