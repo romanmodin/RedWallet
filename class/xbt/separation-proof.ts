@@ -1,5 +1,10 @@
 import { rewardParentMedianTime, xbtV2BlockHash } from './block-header-hash';
+import { XBT_MAINNET_CHECKPOINT_HEIGHT } from './electrum-checkpoint';
 import { Transaction, crypto, script } from 'bitcoinjs-lib';
+
+// Bitcoin Core v29.0, src/validation.cpp (BIP34_IMPLIES_BIP30_LIMIT).
+// Earliest reported pre-BIP34 coinbase height prefix in the post-fork range.
+export const SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT = 1_983_702;
 
 /** Supplied by a trusted current BTC chain view separate from the proof source.
  * Production cross-checks two HTTPS explorers; this is not local chain validation.
@@ -42,7 +47,7 @@ export function verifyTransactionMerklePath(included: Transaction, count: number
 function verifyInclusion(proof: ConflictProof, anchor: BtcChainAnchor): Transaction {
   if (
     !Number.isSafeInteger(anchor.height) ||
-    anchor.height < 961640 ||
+    anchor.height < XBT_MAINNET_CHECKPOINT_HEIGHT ||
     !Number.isSafeInteger(anchor.tipHeight) ||
     anchor.tipHeight - anchor.height + 1 < 6 ||
     !HASH.test(anchor.blockHash) ||
@@ -92,10 +97,7 @@ export function verifyMinedAncestry(
   proof: ConflictProof,
   anchor: BtcChainAnchor,
 ): Transaction {
-  // Bitcoin Core's BIP34_IMPLIES_BIP30_LIMIT is the first post-fork height
-  // that an earlier, pre-BIP34 coinbase may already have encoded. Beyond
-  // this boundary a same-height comparison alone cannot establish exclusion.
-  if (anchor.height >= 1_983_702) fail();
+  if (anchor.height >= SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT) fail();
   if (!path.length || path.length > 64 || proof.position !== 0 || !Number.isSafeInteger(selected.vout) || selected.vout < 0) fail();
   const canonical = verifyInclusion(proof, anchor);
   if (!rewardAtHeight(canonical, anchor.height)) fail();
@@ -131,7 +133,7 @@ export function verifyXbtRewardForSpend(
   const height = header.readInt32LE(128);
   if (
     header.readInt32LE(0) >= 0 ||
-    height < 961640 ||
+    height < XBT_MAINNET_CHECKPOINT_HEIGHT ||
     !rewardAtHeight(reward, height)
   ) fail();
   verifyTransactionMerklePath(reward, count, 0, merkle, header.subarray(36, 68));

@@ -14,11 +14,30 @@ test('verifies a reward descendant against a different position-zero SHA-256 rew
 });
 
 test('bounds the same-height reward comparison to the known unique post-fork range', () => {
-  const last = fixture(1_983_701);
-  expect(verifyMinedAncestry(last.selected, last.path, last.proof, last.anchor).getId()).toBe(last.mined.getId());
-  for (const height of [1_983_702, 1_983_703]) {
+  for (const height of [961_640, 1_983_701]) {
+    const f = fixture(height);
+    expect(verifyMinedAncestry(f.selected, f.path, f.proof, f.anchor).getId()).toBe(f.mined.getId());
+  }
+  for (const height of [209_921, 490_897, 961_639, 1_983_702, 1_983_703]) {
     const f = fixture(height);
     expect(() => verifyMinedAncestry(f.selected, f.path, f.proof, f.anchor)).toThrow();
+  }
+});
+
+test('rejects out-of-range reward heights before either chain reference is queried', async () => {
+  const f = fixture();
+  const readTip = jest.fn();
+  const network = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Unexpected reference query'));
+  try {
+    for (const height of [961_639, 1_983_702]) {
+      await expect(verifyPublicMinedSeparation(f.selected, f.path, height, {
+        anchor: { header: '', blockHash: '', parentHeaders: [] }, merkle: [], descendants: [],
+      }, readTip, () => {})).rejects.toThrow('separation');
+    }
+    expect(readTip).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    network.mockRestore();
   }
 });
 

@@ -1,15 +1,15 @@
+import { XBT_MAINNET_CHECKPOINT_HEIGHT as CHECKPOINT_HEIGHT } from './electrum-checkpoint';
 import { xbtV2BlockHash } from './block-header-hash';
 import { getSeparationHTTPResponse } from './separation-http';
 import { hasFreshTipTime } from './separation-freshness';
 import { SEPARATION_EVIDENCE as EVIDENCE, SEPARATION_ANCHOR as ANCHOR } from './separation-http-policy';
 import { Transaction, crypto } from 'bitcoinjs-lib';
-import { verifyFundingConflict, verifyMinedAncestry, verifyTransactionMerklePath, verifyXbtRewardForSpend } from './separation-proof';
+import { SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT, verifyFundingConflict, verifyMinedAncestry, verifyTransactionMerklePath, verifyXbtRewardForSpend } from './separation-proof';
 import { parseVerifiedParentTransaction } from './verified-transaction';
 
 // Fixed HTTPS sources; no wallet sessions, xpubs, addresses, PSBTs or broadcast.
 // Trust model: two independently operated explorer chain views over TLS, NOT a
 // locally validated header chain. A disagreement or outage fails closed.
-const CHECKPOINT_HEIGHT = 961640;
 const CHECKPOINT_HASH = '00000000000000000001d82da6ecccf08e07afa383f9212b0e1b95cc72430c00';
 const HASH = /^[0-9a-f]{64}$/;
 const unavailable = (): never => {
@@ -155,7 +155,7 @@ export async function verifyPublicMinedSeparation(
   batch?: { shaRewards: Map<number, string>; finalInput: boolean },
 ): Promise<void> {
   assertAuthorized();
-  if (!Number.isSafeInteger(height) || height < CHECKPOINT_HEIGHT || height > 999999999) unavailable();
+  if (!Number.isSafeInteger(height) || height < CHECKPOINT_HEIGHT || height >= SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT) unavailable();
   if (batch && batch.shaRewards.size > 63) unavailable();
   const earlierHeights = batch?.finalInput ? batch.shaRewards.size : 0;
   const { get, json, agreedHashAt, tip, deadline } = chainEvidence(22 + 2 * earlierHeights, assertAuthorized);
