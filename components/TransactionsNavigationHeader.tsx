@@ -206,7 +206,11 @@ const TransactionsNavigationHeader: React.FC<TransactionsNavigationHeaderProps> 
               </View>
             </ToolTipMenu>
             {!hideBalance && (
-              <TouchableOpacity style={styles.walletPreferredUnitView} onPress={changeWalletBalanceUnit} disabled={unitSwitching}>
+              <TouchableOpacity
+                style={[styles.walletPreferredUnitView, isBtcWallet(wallet) && displayUnit === BitcoinUnit.BTC && styles.btcUnitBadge]}
+                onPress={changeWalletBalanceUnit}
+                disabled={unitSwitching}
+              >
                 <Text style={styles.walletPreferredUnitText}>
                   {displayUnit === BitcoinUnit.LOCAL_CURRENCY
                     ? (preferredFiatCurrency?.endPointKey ?? FiatUnit.USD)
@@ -344,6 +348,7 @@ const styles = StyleSheet.create({
     minHeight: 35,
     minWidth: 65,
   },
+  btcUnitBadge: { backgroundColor: '#1763AD' },
   walletPreferredUnitText: {
     color: '#fff',
     fontWeight: '600',

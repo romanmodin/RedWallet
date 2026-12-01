@@ -35,7 +35,7 @@ export interface ListItemProps {
   subtitleStyle?: StyleProp<TextStyle>;
   subtitle?: string | React.ReactNode;
   subtitleNumberOfLines?: number;
-  rightTitle?: string;
+  rightTitle?: string | React.JSX.Element;
   rightTitleStyle?: StyleProp<TextStyle>;
   rightTitleSelectable?: boolean;
   rightSubtitle?: string | React.ReactNode;
