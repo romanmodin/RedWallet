@@ -13,6 +13,15 @@ test('verifies a reward descendant against a different position-zero SHA-256 rew
   expect(() => verifyMinedAncestry(f.selected, f.path, f.proof, f.anchor)).not.toThrow();
 });
 
+test('bounds the same-height reward comparison to the known unique post-fork range', () => {
+  const last = fixture(1_983_701);
+  expect(verifyMinedAncestry(last.selected, last.path, last.proof, last.anchor).getId()).toBe(last.mined.getId());
+  for (const height of [1_983_702, 1_983_703]) {
+    const f = fixture(height);
+    expect(() => verifyMinedAncestry(f.selected, f.path, f.proof, f.anchor)).toThrow();
+  }
+});
+
 test('checks parsed ancestry links with the mobile Buffer implementation', () => {
   const f = fixture();
   const unrelated = reward(3).toHex();

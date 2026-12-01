@@ -92,6 +92,10 @@ export function verifyMinedAncestry(
   proof: ConflictProof,
   anchor: BtcChainAnchor,
 ): Transaction {
+  // Bitcoin Core's BIP34_IMPLIES_BIP30_LIMIT is the first post-fork height
+  // that an earlier, pre-BIP34 coinbase may already have encoded. Beyond
+  // this boundary a same-height comparison alone cannot establish exclusion.
+  if (anchor.height >= 1_983_702) fail();
   if (!path.length || path.length > 64 || proof.position !== 0 || !Number.isSafeInteger(selected.vout) || selected.vout < 0) fail();
   const canonical = verifyInclusion(proof, anchor);
   if (!rewardAtHeight(canonical, anchor.height)) fail();
