@@ -13,7 +13,7 @@ import { parsePool, changeMessage } from '../../../class/xbt/kilojoin/protocol';
 import { ParticipantSession, SessionEnvironment, SessionState } from '../../../class/xbt/kilojoin/session';
 import { Round } from '../../../class/xbt/kilojoin/round';
 import { parseSeat } from '../../../class/xbt/kilojoin/roster';
-import { Coin, coinScript, ownershipMessage, outpoint, change, digest } from '../../../class/xbt/kilojoin/transaction';
+import { Coin, coinScript, ownershipMessage, outpoint, change, digest, Plan, assemble } from '../../../class/xbt/kilojoin/transaction';
 const v6 = process.env.KILOJOIN_PEER_VERSION === '6';
 const enabled = !!process.env.KILOJOIN_PEER_CLASSPATH && !!process.env.KILOJOIN_JAVA;
 const receipts: unknown[] = [];
@@ -266,6 +266,7 @@ const secret = (n: number) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex
           1,
         ),
       );
+      let confirmedConflict: { txid: string; confirmations: number } | undefined;
       if (backend) {
         expect(backend.rpc('getrawtransaction', [tx.getId()])).toBe(upstreamRaw);
         backend.rpc('generatetoaddress', [1, backend.miner]);
@@ -278,7 +279,37 @@ const secret = (n: number) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex
           expect(round.snapshot().reserved).toEqual([outpoint(c)]);
           // A different coinbase destination also gives the replacement block a different hash.
           const replacementMiner = backend.rpc('getnewaddress');
+          // Mine a competing spend of our fixture input, then restart while that chain is six blocks deep.
+          const alternate: Plan = {
+            type,
+            coins: [c],
+            outputs: [{ script: output(42), value: c.value - 2000 }],
+            people: 1,
+            amount: c.value - 2000,
+          };
+          const hash = digest(alternate, 0);
+          const alternateSignature =
+            type === 'p2wpkh'
+              ? ecc.signDER(hash, secret(1))
+              : ECPair.fromPrivateKey(secret(1)).tweak(bitcoinCrypto.taggedHash('TapTweak', ecc.pointFromScalar(secret(1), true)!.slice(1)))
+                  .signSchnorr!(hash);
+          const alternateRaw = assemble(
+            alternate,
+            new Map([[outpoint(c), Buffer.concat([alternateSignature, Buffer.from([0x21])]).toString('hex')]]),
+          );
+          const alternateId = Transaction.fromHex(alternateRaw).getId();
+          const conflictBlock = backend.rpc('generateblock', [replacementMiner, [alternateRaw]]).hash;
           backend.rpc('generatetoaddress', [5, replacementMiner]);
+          const conflictDepth = backend.rpc('getrawtransaction', [alternateId, true]).confirmations;
+          expect(conflictDepth).toBe(6);
+          expect(backend.rpc('getrawmempool')).not.toContain(tx.getId());
+          round = await Round.restore(JSON.parse(storedJournal), 'public-fixture', now(), store);
+          await expect(round.confirm(alternateId, conflictDepth)).rejects.toThrow('Unconfirmed');
+          expect(round.snapshot()).toMatchObject({ phase: 'signed', reserved: [outpoint(c)], reviewedId: tx.getId() });
+          confirmedConflict = { txid: alternateId, confirmations: conflictDepth };
+          backend.rpc('invalidateblock', [conflictBlock]);
+          backend.rpc('generateblock', [replacementMiner, [upstreamRaw]]);
+          backend.rpc('generatetoaddress', [4, replacementMiner]);
           await expect(round.confirm(tx.getId(), backend.rpc('getrawtransaction', [tx.getId(), true]).confirmations)).rejects.toThrow(
             'Unconfirmed',
           );
@@ -299,6 +330,7 @@ const secret = (n: number) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex
         outputSocketCount: transport.connections() - 1,
         nodeAccepted: !!backend,
         confirmations: backend ? (v6 ? 6 : 1) : 0,
+        confirmedConflict,
         restoredParticipant: v6,
         peerNetworkingDisabled: !!backend,
         binarySha256: backend?.binarySha256,
