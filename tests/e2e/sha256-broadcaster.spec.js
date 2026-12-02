@@ -119,9 +119,11 @@ suite('Native SHA-256 watch-only broadcaster', () => {
       await waitForText(unknown);
       // A touch on the disabled React Native control must leave the outcome visible and submit no further bytes.
       const button = element(by.id('BroadcastButton'));
-      const { frame } = await button.getAttributes();
+      const { activationPoint } = await button.getAttributes();
+      // Deliver a native touch at the button's center using the attached app driver.
+      // A system-wide tap starts a separate XCTest runner and can stall before delivery.
+      await button.tap(activationPoint);
       const afterTap = fixture.events.length;
-      await device.tap({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 });
       // A delayed retry must have time to reconnect before the final count is observed.
       await waitForTip(fixture, afterTap);
       const firstNewTip = fixture.events.length;
