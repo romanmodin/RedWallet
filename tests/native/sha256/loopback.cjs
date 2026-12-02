@@ -29,7 +29,8 @@ async function startFixture() {
         return;
       }
       const { id, method, params } = request;
-      events.push({ connection, method });
+      const event = { connection, method };
+      events.push(event);
       let result;
       if (method === 'server.version') result = ['synthetic fixture', '1.4'];
       else if (method === 'server.ping') result = null;
@@ -37,16 +38,23 @@ async function startFixture() {
       else if (method === 'blockchain.headers.subscribe') {
         if (interruptNextTip) {
           interruptNextTip = false;
+          event.outcome = 'dropped-tip';
           socket.destroy();
           return;
         }
         result = { height, hex: header };
+      } else if (['blockchain.scripthash.get_history', 'blockchain.scripthash.get_mempool', 'blockchain.scripthash.listunspent'].includes(method)) {
+        result = [];
+      } else if (method === 'blockchain.scripthash.get_balance') {
+        result = { confirmed: 0, unconfirmed: 0 };
       } else if (method === 'blockchain.transaction.broadcast' && params[0] === transaction.toHex()) {
         if (loseNextReply) {
           loseNextReply = false;
+          event.outcome = 'dropped-reply';
           socket.destroy();
           return;
         }
+        event.outcome = 'acknowledged';
         result = transaction.getId();
       } else {
         socket.write(JSON.stringify({ id, error: { code: -32602, message: 'Unsupported fixture request' } }) + '\n');

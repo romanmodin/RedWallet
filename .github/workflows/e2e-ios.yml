@@ -330,6 +330,14 @@ jobs:
             --headless --retries 0 --reuse --artifacts-location ./artifacts || WALLET_TEST_RESULT=$?
           exit "$WALLET_TEST_RESULT"
 
+      - name: Verify native SHA-256 reconnect and broadcast outcome
+        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && startsWith(github.ref_name, 'release/ios-combined-lightning-sha256-') }}
+        timeout-minutes: 12
+        env:
+          REDWALLET_SHA256_NATIVE: '1'
+        run: |
+          npm run e2e:test:ios-release -- tests/e2e/sha256-broadcaster.spec.js --runTestsByPath --record-logs failing --take-screenshots failing --headless --retries 0 --reuse --artifacts-location ./artifacts/sha256-detox
+
       - name: Verify artwork and read-only pool discovery
         timeout-minutes: 10
         if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}

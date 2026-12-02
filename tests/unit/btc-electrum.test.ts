@@ -1,5 +1,6 @@
 import * as bitcoin from 'bitcoinjs-lib';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import * as Btc from '../../blue_modules/BtcElectrum';
 import { XBT_MAINNET_CHECKPOINT_HEADER } from '../../class/xbt/electrum-checkpoint';
 
@@ -424,6 +425,16 @@ test.each([new Error('socket closed'), { code: -27 }, { code: 1 }])('an unacknow
   await wallet.ensureConnected();
   mockClients[0].request.mockRejectedValueOnce(failure);
   await expect(wallet.broadcastV2(syntheticPayment().toHex())).rejects.toThrow('status is unknown');
+  expect(mockClients[0].request).toHaveBeenCalledTimes(1);
+  expect(mockClients).toHaveLength(1);
+});
+
+test.each([null, '', 'aa'.repeat(32)])('treats an unexpected acknowledgement as unknown: %p', async reply => {
+  Btc.selectWallet('blue');
+  const wallet = Btc.forWallet('blue');
+  await wallet.ensureConnected();
+  mockClients[0].request.mockResolvedValueOnce(reply);
+  await expect(wallet.broadcastV2(syntheticPayment().toHex())).rejects.toBeInstanceOf(UnknownBroadcastOutcome);
   expect(mockClients[0].request).toHaveBeenCalledTimes(1);
   expect(mockClients).toHaveLength(1);
 });
