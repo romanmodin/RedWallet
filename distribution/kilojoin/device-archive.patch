@@ -1,0 +1,29 @@
+--- a/tests/native/kilojoin/device/build.rb
++++ b/tests/native/kilojoin/device/build.rb
+@@ -32,6 +32,10 @@
+         'PRODUCT_BUNDLE_IDENTIFIER' => bundle_id,
+         'CODE_SIGN_ENTITLEMENTS' => '',
+         'INFOPLIST_FILE' => File.join(fixture, 'Info.plist'),
++        'MARKETING_VERSION' => '1.0',
++        'CURRENT_PROJECT_VERSION' => '1',
++        'TARGETED_DEVICE_FAMILY' => '1',
++        'SKIP_INSTALL' => 'NO',
+         'ENTRY_FILE' => 'tests/native/kilojoin/device/entry.tsx'
+       })
+     end
+@@ -46,12 +50,13 @@
+     workspace = Xcodeproj::Workspace.new(ref.new(project_path, 'absolute'), ref.new(File.join(ios, 'Pods/Pods.xcodeproj'), 'absolute'))
+     ws = File.join(tmp, 'ForegroundQA.xcworkspace')
+     workspace.save_as(ws)
++    archive = File.join(derived, 'KiloJoinQA.xcarchive')
+     ok = system('xcodebuild', '-workspace', ws, '-scheme', 'ForegroundQA', '-configuration', 'Release',
+                 '-destination', 'generic/platform=iOS', '-sdk', 'iphoneos', '-derivedDataPath', derived,
+                 'CLANG_ENABLE_EXPLICIT_MODULES=NO', 'SWIFT_ENABLE_EXPLICIT_MODULES=NO',
+-                'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'build')
++                'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', '-archivePath', archive, 'archive')
+     abort 'Unsigned iPhone QA build failed' unless ok
+-    product = File.join(derived, 'Build/Products/Release-iphoneos/BlueWallet.app')
++    product = File.join(archive, 'Products/Applications/BlueWallet.app')
+     plist = CFPropertyList::List.new(data: File.binread(File.join(product, 'Info.plist')))
+     abort 'QA bundle identity mismatch' unless CFPropertyList.native_types(plist.value)['CFBundleIdentifier'] == bundle_id
+     abort 'Wrong embedded JS entry' unless File.binread(File.join(product, 'main.jsbundle')).include?('KilojoinDeviceResult')

@@ -1,4 +1,4 @@
-"""Assign the processed Kilobot QA build to its verified, single-tester internal group."""
+"""Assign the processed internal QA build to its verified, single-tester internal group."""
 import datetime
 import json
 import re
@@ -7,11 +7,16 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from sign_archive import APP_ID, BUNDLE, VERSION, BUILD
+from qa_target import TARGET
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kilowallet"))
 from recover_profile import NoRedirect, get, token
 
-GROUP = "dfd773b1-2601-45e6-a854-45ecf6f26f91"
-GROUP_NAME = "Kilobot QA Internal"
+APP_ID, BUNDLE = TARGET.app_id, TARGET.bundle
+VERSION, BUILD = TARGET.version, TARGET.build
+GROUP = TARGET.group
+GROUP_NAME = TARGET.group_name
 
 
 def collection(read, path, **query):
@@ -101,7 +106,7 @@ def main():
                 receipt = {"app": APP_ID, "bundle": BUNDLE, "version": VERSION, "build": BUILD,
                            "group": GROUP, "testerCount": 1, **build,
                            "verifiedAt": datetime.datetime.now(datetime.timezone.utc).isoformat()}
-                Path("kilobot-qa-internal-access.json").write_text(json.dumps(receipt, indent=2) + "\n")
+                Path(TARGET.archive.removesuffix("QA").lower() + "-qa-internal-access.json").write_text(json.dumps(receipt, indent=2) + "\n")
                 print("Apple confirmed the internal-only build is in beta testing with one tester.")
                 return
             if not build["assigned"] and not posted:

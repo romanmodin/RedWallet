@@ -1,9 +1,18 @@
 name: Kilobot QA internal TestFlight upload
+run-name: Internal TestFlight QA · ${{ inputs.app || 'workflow checks' }}
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: Standalone internal QA app to upload
+        type: choice
+        options: [kilobot, kilojoin]
+        default: kilobot
+        required: true
   pull_request:
     paths:
       - .github/workflows/kilobot-qa-testflight.yml
+      - distribution/kilojoin/**
       - distribution/kilobot/**
       - distribution/kilowallet/manual_profiles.py
 permissions:
@@ -20,10 +29,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s distribution/kilobot -v
+      - run: python3 -m unittest discover -s distribution/kilojoin -v
 
   archive:
     needs: verify
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.app != 'kilojoin' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -51,6 +61,8 @@ jobs:
   certificate:
     needs: verify
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    outputs:
+      archive_recipient: ${{ steps.recipient.outputs.cert }}
     environment: ios-signing
     runs-on: macos-15
     timeout-minutes: 20
@@ -63,6 +75,15 @@ jobs:
           gem fetch fastlane --version 2.237.0
           printf '%s\n' 'bb1e867bc070fb328741b5e6e7606d5ba596941a9ecca0478f60ef22d1009db9  fastlane-2.237.0.gem' | shasum -a 256 -c -
           gem install ./fastlane-2.237.0.gem --no-document
+      - name: Generate a one-run archive recipient
+        id: recipient
+        if: inputs.app == 'kilojoin'
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl req -x509 -newkey rsa:3072 -nodes -days 2 -subj /CN=KiloJoin-QA-run \
+            -keyout "$RUNNER_TEMP/qa-unwrap.pem" -out "$RUNNER_TEMP/qa-recipient.pem"
+          echo "cert=$(openssl base64 -A -in "$RUNNER_TEMP/qa-recipient.pem")" >> "$GITHUB_OUTPUT"
       - name: Read existing distribution identity and encrypt transfer
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
@@ -126,7 +147,13 @@ jobs:
           if(key.length!==32)throw Error('Invalid transfer key');
           const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
           cipher.setAAD(Buffer.from(`KilowalletIdentity:${process.env.GITHUB_SHA}:${process.env.GITHUB_RUN_ID}`));
-          const encrypted=Buffer.concat([cipher.update(fs.readFileSync(process.env.RUNNER_TEMP+'/kilowallet-identity.json')),cipher.final()]);
+          const identity=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/kilowallet-identity.json'));
+          const wrapKey=process.env.RUNNER_TEMP+'/qa-unwrap.pem';
+          if(fs.existsSync(wrapKey)) {
+            identity.archiveKey=fs.readFileSync(wrapKey,'utf8');
+            fs.unlinkSync(wrapKey);
+          }
+          const encrypted=Buffer.concat([cipher.update(JSON.stringify(identity)),cipher.final()]);
           fs.writeFileSync('kilowallet-identity.enc',Buffer.concat([Buffer.from('KWID01'),iv,cipher.getAuthTag(),encrypted]),{mode:0o600});
           JS
           echo 'Existing distribution identity verified; encrypted transfer only.'
@@ -136,13 +163,85 @@ jobs:
           name: Kilowallet_Encrypted_Identity
           path: kilowallet-identity.enc
           retention-days: 1
+
+  compile_kilojoin:
+    needs: certificate
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.app == 'kilojoin' }}
+    runs-on: macos-26
+    timeout-minutes: 150
+    outputs:
+      archive_sha: ${{ steps.wrap.outputs.archive_sha }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          path: release
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          repository: romanmodin/RedWallet
+          ref: a560316736fbdf65e11d022b3a074938df388e33
+          persist-credentials: false
+          path: fixture
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 24
+      - uses: ruby/setup-ruby@d45b1a4e94b71acab930e56e79c6aa188764e7f9
+        with:
+          ruby-version: 3.4.10
+          working-directory: fixture
+      - name: Confirm the draft still points to the approved fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/romanmodin/RedWallet/pulls/348 | jq -e '
+            .state == "open" and .draft and .head.repo.full_name == "romanmodin/RedWallet" and
+            .head.sha == "a560316736fbdf65e11d022b3a074938df388e33"'
+      - name: Archive the pinned standalone iPhone fixture without credentials
+        working-directory: fixture
+        env:
+          RCT_USE_RN_DEP: '1'
+          RCT_NO_LAUNCH_PACKAGER: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a560316736fbdf65e11d022b3a074938df388e33
+          git apply ../release/distribution/kilojoin/device-archive.patch
+          npm ci
+          bundle config set --local path vendor/bundle
+          bundle install --jobs 4 --retry 3
+          bundle exec pod install --project-directory=ios --deployment
+          bundle exec ruby tests/native/kilojoin/device/build.rb "$RUNNER_TEMP/qa"
+      - name: Encrypt the unsigned archive for this run
+        id: wrap
+        env:
+          RECIPIENT_CERT: ${{ needs.certificate.outputs.archive_recipient }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qa"
+          /usr/bin/zip -qry archive.zip KiloJoinQA.xcarchive
+          echo "archive_sha=$(shasum -a 256 archive.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          printf '%s' "$RECIPIENT_CERT" | openssl base64 -d -A > recipient.pem
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-cbc \
+            -in archive.zip -outform DER -out "$RUNNER_TEMP/kilojoin-archive.cms" recipient.pem
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: kilojoin-encrypted-archive
+          path: ${{ runner.temp }}/kilojoin-archive.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   upload:
-    needs: [archive, certificate]
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    needs: [archive, certificate, compile_kilojoin]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.certificate.result == 'success' &&
+      ((inputs.app == 'kilojoin' && needs.compile_kilojoin.result == 'success') ||
+       (inputs.app != 'kilojoin' && needs.archive.result == 'success'))
     environment: ios-upload
     runs-on: macos-15
     timeout-minutes: 45
     env:
+      QA_TARGET: ${{ inputs.app || 'kilobot' }}
       TEAM_ID: ${{ secrets.TEAM_ID }}
     steps:
       - name: Select supported Xcode for iPhone archive
@@ -159,6 +258,7 @@ jobs:
           persist-credentials: false
           path: signing
       - name: Authenticate and extract the isolated QA archive
+        if: inputs.app != 'kilojoin'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 signing/distribution/kilobot/fetch_archive.py
@@ -179,9 +279,28 @@ jobs:
           decipher.setAuthTag(data.subarray(18,34));
           const identity=JSON.parse(Buffer.concat([decipher.update(data.subarray(34)),decipher.final()]));
           const dir=process.env.RUNNER_TEMP+'/Kilowallet-signing';fs.mkdirSync(dir,{mode:0o700});
+          if(process.env.QA_TARGET==='kilojoin') {
+            fs.writeFileSync(dir+'/qa-unwrap.pem',identity.archiveKey,{mode:0o600});
+          }
           fs.writeFileSync(dir+'/distribution.cer',Buffer.from(identity.cer,'base64'),{mode:0o600});
           fs.writeFileSync(dir+'/distribution.p12',Buffer.from(identity.p12,'base64'),{mode:0o600});
           JS
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: inputs.app == 'kilojoin'
+        with:
+          name: kilojoin-encrypted-archive
+          path: ${{ runner.temp }}/qa-transfer
+      - name: Verify and extract the unsigned KiloJoin device archive
+        if: inputs.app == 'kilojoin'
+        env:
+          ARCHIVE_SHA: ${{ needs.compile_kilojoin.outputs.archive_sha }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/qa-transfer"
+          "$(brew --prefix openssl@3)/bin/openssl" cms -decrypt -binary -inform DER \
+            -inkey "$RUNNER_TEMP/Kilowallet-signing/qa-unwrap.pem" -in kilojoin-archive.cms -out archive.zip
+          test "$(shasum -a 256 archive.zip | cut -d' ' -f1)" = "$ARCHIVE_SHA"
+          python3 "$GITHUB_WORKSPACE/signing/distribution/kilojoin/unpack.py" archive.zip
       - name: Prepare temporary Apple credentials
         env:
           APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
@@ -207,7 +326,7 @@ jobs:
       - name: Upload the verified archive as TestFlight internal only
         run: |
           set -euo pipefail
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/KilobotQA.xcarchive" \
+          xcodebuild -exportArchive -archivePath "$QA_ARCHIVE" \
             -exportOptionsPlist "$APPLE_EXPORT_OPTIONS" -exportPath "$RUNNER_TEMP/KilobotQA-export" \
             -authenticationKeyPath "$APPLE_API_KEY_PATH" -authenticationKeyID "$APPLE_API_KEY_ID" \
             -authenticationKeyIssuerID "$APPLE_API_ISSUER_ID" -allowProvisioningUpdates
@@ -217,3 +336,26 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/Kilowallet-signing.keychain-db" || true
           rm -rf "$RUNNER_TEMP/Kilowallet-signing" "$RUNNER_TEMP/identity-transfer" "$HOME/.appstoreconnect/private_keys"
           rm -f "$RUNNER_TEMP/Kilowallet-AuthKey.p8" "$RUNNER_TEMP/Kilowallet-ExportOptions.plist"
+
+  assign_kilojoin:
+    needs: upload
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.app == 'kilojoin' }}
+    environment: ios-upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      QA_TARGET: kilojoin
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Prepare temporary Apple credentials
+        env:
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+        run: python3 distribution/kilowallet/prepare_signing.py
+      - name: Verify Apple processing and assign to Roman only
+        run: python3 -B distribution/kilobot/internal_access.py
+      - name: Clean up temporary Apple credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/Kilowallet-AuthKey.p8" "$RUNNER_TEMP/Kilowallet-ExportOptions.plist"
