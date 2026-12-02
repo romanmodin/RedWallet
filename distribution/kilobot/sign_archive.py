@@ -1,4 +1,4 @@
-"""Sign the pinned Kilobot iPhone archive for internal TestFlight distribution."""
+"""Sign the pinned standalone iPhone archive for internal TestFlight distribution."""
 import hashlib
 import os
 import plistlib
@@ -13,11 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kilowallet"))
 from manual_profiles import main as prepare_profile, validate_profile
 from recover_profile import get
 
-APP_ID = "6838899911"
-BUNDLE = "dev.kilowallet.tests.KilobotWallet"
+from qa_target import KILOBOT, KILOJOIN, TARGET
+
+APP_ID = TARGET.app_id
+BUNDLE = TARGET.bundle
 TEAM = "PPG9C98EY9"
-VERSION = "1.0.0"
-BUILD = "5"
+VERSION = TARGET.version
+BUILD = TARGET.build
 
 
 def check_apple():
@@ -36,11 +38,12 @@ def check_apple():
 
 
 def check_app(info):
-    expected = {"CFBundleIdentifier": BUNDLE, "CFBundleDisplayName": "Kilobot QA",
+    expected = {"CFBundleIdentifier": BUNDLE, "CFBundleDisplayName": TARGET.name,
                 "CFBundleShortVersionString": VERSION, "CFBundleVersion": BUILD,
-                "CFBundleExecutable": "Kilowallet", "CFBundleSupportedPlatforms": ["iPhoneOS"]}
+                "CFBundleExecutable": TARGET.executable, "CFBundleSupportedPlatforms": ["iPhoneOS"]}
     if (any(info.get(k) != v for k, v in expected.items())
-            or info.get("ITSAppUsesNonExemptEncryption") is not False
+            or (TARGET == KILOBOT and info.get("ITSAppUsesNonExemptEncryption") is not False)
+            or (TARGET == KILOJOIN and "ITSAppUsesNonExemptEncryption" in info)
             or not re.fullmatch(r"iphoneos\d+(?:\.\d+)*", info.get("DTSDKName", ""))
             or int(info["DTSDKName"][len("iphoneos"):].split(".")[0]) < 26):
         raise ValueError("Unexpected iPhone archive identity, SDK, or encryption configuration")
@@ -54,22 +57,28 @@ def sign_archive():
     if os.environ["TEAM_ID"] != TEAM:
         raise ValueError("Unexpected publishing team")
     root = Path(os.environ["RUNNER_TEMP"])
-    archive = root / "KilobotQA.xcarchive"
-    app = archive / "Products/Applications/Kilowallet.app"
+    archive = root / (TARGET.archive + ".xcarchive")
+    app_path = "Applications/" + TARGET.executable + ".app"
+    app = archive / "Products" / app_path
     if list(app.parent.iterdir()) != [app] or list(app.rglob("*.appex")) or list(app.rglob("*.app")):
         raise ValueError("Unexpected nested app or extension")
     check_app(read_plist(app / "Info.plist"))
-    binary = app / "Kilowallet"
+    binary = app / TARGET.executable
     archs = subprocess.check_output(["xcrun", "lipo", "-archs", binary], text=True).split()
     if archs != ["arm64"]:
         raise ValueError("Expected a physical iPhone executable")
     metadata = read_plist(archive / "Info.plist")
     props = metadata["ApplicationProperties"]
-    if props["ApplicationPath"] != "Applications/Kilowallet.app" or props["CFBundleIdentifier"] != BUNDLE:
+    if props["ApplicationPath"] != app_path or props["CFBundleIdentifier"] != BUNDLE:
         raise ValueError("Incorrect archived application path or identity")
 
+    if TARGET == KILOJOIN:
+        from internal_access import verify_group
+        verify_group(get)
+        if b"KilojoinDeviceResult" not in (app / "main.jsbundle").read_bytes():
+            raise ValueError("Missing standalone KiloJoin fixture entry point")
     check_apple()
-    prepare_profile(kilobot_qa=True)
+    prepare_profile(kilobot_qa=TARGET == KILOBOT, kilojoin_qa=TARGET == KILOJOIN)
     options = read_plist(Path(os.environ["APPLE_EXPORT_OPTIONS"]))
     if (options.get("testFlightInternalTestingOnly") is not True or options["destination"] != "upload"
             or options["teamID"] != TEAM or set(options["provisioningProfiles"]) != {BUNDLE}):
@@ -88,14 +97,14 @@ def sign_archive():
     entitlements = {"application-identifier": full_id, "keychain-access-groups": [full_id],
                     "com.apple.developer.team-identifier": TEAM, "get-task-allow": False,
                     "beta-reports-active": True}
-    entitlements_path = root / "Kilobot-QA.entitlements"
+    entitlements_path = root / (TARGET.archive + ".entitlements")
     entitlements_path.write_bytes(plistlib.dumps(entitlements))
     shutil.copyfile(profile_file, app / "embedded.mobileprovision")
     codesign = ["codesign", "--force", "--sign", identity, "--generate-entitlement-der"]
     frameworks = app / "Frameworks"
-    if not (frameworks / "KilombinoTor.framework/KilombinoTor").is_file():
+    if TARGET == KILOBOT and not (frameworks / "KilombinoTor.framework/KilombinoTor").is_file():
         raise ValueError("Missing the embedded Tor engine")
-    for component in sorted(frameworks.iterdir()):
+    for component in sorted(frameworks.glob("*")):
         if component.suffix not in (".dylib", ".framework"):
             raise ValueError("Unexpected code in Frameworks: " + component.name)
         subprocess.run([*codesign, component], check=True)
@@ -110,7 +119,9 @@ def sign_archive():
         raise ValueError("Expected the verified Apple Distribution identity")
     props.update(SigningIdentity=authority[1], Team=TEAM)
     (archive / "Info.plist").write_bytes(plistlib.dumps(metadata))
-    print("Verified Kilobot QA 1.0.0 (5) distribution signature, isolated keychain, and internal-only export.")
+    with open(os.environ["GITHUB_ENV"], "a") as output:
+        print(f"QA_ARCHIVE={archive}", file=output)
+    print(f"Verified {TARGET.name} {VERSION} ({BUILD}) signature, isolated keychain and internal-only export.")
 
 
 if __name__ == "__main__":
