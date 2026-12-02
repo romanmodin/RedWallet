@@ -1,5 +1,6 @@
 # Run from the repository root after installing the regular iOS pods.
 require 'xcodeproj'
+require 'cfpropertylist'
 require 'tmpdir'
 require 'fileutils'
 
@@ -51,7 +52,8 @@ Dir.mktmpdir('kilojoin-device-') do |tmp|
                 'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'build')
     abort 'Unsigned iPhone QA build failed' unless ok
     product = File.join(derived, 'Build/Products/Release-iphoneos/BlueWallet.app')
-    abort 'QA bundle identity mismatch' unless Xcodeproj::Plist.read_from_path(File.join(product, 'Info.plist'))['CFBundleIdentifier'] == bundle_id
+    plist = CFPropertyList::List.new(data: File.binread(File.join(product, 'Info.plist')))
+    abort 'QA bundle identity mismatch' unless CFPropertyList.native_types(plist.value)['CFBundleIdentifier'] == bundle_id
     abort 'Wrong embedded JS entry' unless File.binread(File.join(product, 'main.jsbundle')).include?('KilojoinDeviceResult')
     abort 'Unexpected embedded extensions' unless Dir.glob(File.join(product, '**', '*.appex')).empty?
     puts "Unsigned iPhone foreground fixture: #{product}"
