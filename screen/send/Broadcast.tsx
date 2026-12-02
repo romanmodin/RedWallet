@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import React, { useCallback, useRef, useState } from 'react';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ActivityIndicator, Keyboard, Linking, StyleSheet, TextInput, View, Text } from 'react-native';
@@ -20,6 +21,7 @@ import { BlueBigCheckmark } from '../../components/BlueBigCheckmark';
 const BROADCAST_RESULT = Object.freeze({
   none: 'Input transaction hex',
   pending: 'pending',
+  unknown: 'unknown',
   success: 'success',
   error: 'error',
 });
@@ -54,7 +56,7 @@ const BroadcastForm = (network: BroadcastNetwork) => {
   const handleUpdateTxHex = (nextValue: string) => setTxHex(nextValue.trim());
 
   const handleBroadcast = async () => {
-    if (submitting.current) return;
+    if (submitting.current || broadcastResult === BROADCAST_RESULT.unknown) return;
     submitting.current = true;
     Keyboard.dismiss();
     setBroadcastResult(BROADCAST_RESULT.pending);
@@ -77,7 +79,7 @@ const BroadcastForm = (network: BroadcastNetwork) => {
     } catch (error: any) {
       presentAlert({ title: loc.errors.error, message: error.message });
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
-      setBroadcastResult(BROADCAST_RESULT.error);
+      setBroadcastResult(error instanceof UnknownBroadcastOutcome ? BROADCAST_RESULT.unknown : BROADCAST_RESULT.error);
     } finally {
       submitting.current = false;
     }
@@ -100,6 +102,9 @@ const BroadcastForm = (network: BroadcastNetwork) => {
       break;
     case BROADCAST_RESULT.success:
       status = loc.send.broadcastSuccess;
+      break;
+    case BROADCAST_RESULT.unknown:
+      status = new UnknownBroadcastOutcome().message;
       break;
     case BROADCAST_RESULT.error:
       status = loc.send.broadcastError;
@@ -132,7 +137,7 @@ const BroadcastForm = (network: BroadcastNetwork) => {
                 <TextInput
                   style={[styles.text, { color: colors.foregroundColor }]}
                   multiline
-                  editable={broadcastResult !== BROADCAST_RESULT.pending}
+                  editable={broadcastResult !== BROADCAST_RESULT.pending && broadcastResult !== BROADCAST_RESULT.unknown}
                   placeholderTextColor={colors.placeholderTextColor}
                   value={txHex}
                   onChangeText={handleUpdateTxHex}
@@ -146,7 +151,12 @@ const BroadcastForm = (network: BroadcastNetwork) => {
               <Button
                 title={network.chain === 'sha256' ? loc.send.broadcast_sha256 : loc.send.broadcastButton}
                 onPress={handleBroadcast}
-                disabled={broadcastResult === BROADCAST_RESULT.pending || txHex?.length === 0 || txHex === undefined}
+                disabled={
+                  broadcastResult === BROADCAST_RESULT.unknown ||
+                  broadcastResult === BROADCAST_RESULT.pending ||
+                  txHex?.length === 0 ||
+                  txHex === undefined
+                }
                 testID="BroadcastButton"
               />
 
@@ -155,7 +165,7 @@ const BroadcastForm = (network: BroadcastNetwork) => {
               <Button
                 title={loc.multisig.scan_or_open_file}
                 onPress={handleQRScan}
-                disabled={broadcastResult === BROADCAST_RESULT.pending}
+                disabled={broadcastResult === BROADCAST_RESULT.unknown || broadcastResult === BROADCAST_RESULT.pending}
               />
 
               <BlueSpacing20 />

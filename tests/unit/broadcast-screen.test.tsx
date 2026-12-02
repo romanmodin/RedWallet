@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -24,15 +25,28 @@ jest.mock('../../components/Alert', () => jest.fn());
 jest.mock('../../blue_modules/hapticFeedback', () => ({
   __esModule: true,
   default: jest.fn(),
-  HapticFeedbackTypes: { NotificationSuccess: 'notificationSuccess', NotificationError: 'notificationError' },
+  HapticFeedbackTypes: {
+    NotificationSuccess: 'notificationSuccess',
+    NotificationError: 'notificationError',
+  },
 }));
-jest.mock('../../blue_modules/notifications', () => ({ majorTomToGroundControl: jest.fn() }));
+jest.mock('../../blue_modules/notifications', () => ({
+  majorTomToGroundControl: jest.fn(),
+}));
 jest.mock('../../helpers/scan-qr', () => ({ scanQrHelper: jest.fn() }));
-jest.mock('../../components/BlueBigCheckmark', () => ({ BlueBigCheckmark: () => null }));
-jest.mock('../../components/themes', () => ({ useTheme: () => ({ colors: {} }) }));
+jest.mock('../../components/BlueBigCheckmark', () => ({
+  BlueBigCheckmark: () => null,
+}));
+jest.mock('../../components/themes', () => ({
+  useTheme: () => ({ colors: {} }),
+}));
 jest.mock('../../components/SettingsSection', () => {
   const { View } = require('react-native');
-  return { SettingsScrollView: View, SettingsSection: View, settingsCardContent: {} };
+  return {
+    SettingsScrollView: View,
+    SettingsSection: View,
+    settingsCardContent: {},
+  };
 });
 jest.mock('../../components/Button', () => {
   const { Pressable, Text } = require('react-native');
@@ -87,7 +101,12 @@ test('empty or whitespace-only input cannot start a broadcast', () => {
 test('valid input still requires connectivity before broadcasting', async () => {
   (BlueElectrum.ensureConnected as jest.Mock).mockResolvedValue(false);
   const view = submit(hex);
-  await waitFor(() => expect(presentAlert).toHaveBeenCalledWith({ title: loc.errors.error, message: loc.errors.network }));
+  await waitFor(() =>
+    expect(presentAlert).toHaveBeenCalledWith({
+      title: loc.errors.error,
+      message: loc.errors.network,
+    }),
+  );
   expect(view.getByText(loc.send.broadcastError)).toBeTruthy();
   expect(mockBroadcastTx).not.toHaveBeenCalled();
   expect(majorTomToGroundControl).not.toHaveBeenCalled();
@@ -136,4 +155,14 @@ test.each([true, false])('SHA-256 tool uses only the selected wallet and display
   expect(mockBroadcastTx).not.toHaveBeenCalled();
   expect(majorTomToGroundControl).not.toHaveBeenCalled();
   expect(screen.queryByText(loc.settings.open_link_in_explorer)).toBeNull();
+});
+
+test('an unknown SHA-256 outcome blocks a second submission from the same form', async () => {
+  mockSha256Broadcast.mockRejectedValueOnce(new UnknownBroadcastOutcome());
+  const screen = render(<Sha256Broadcast route={{ params: { walletID: 'blue-wallet' } }} />);
+  fireEvent.changeText(screen.getByTestId('TxHex'), hex);
+  fireEvent.press(screen.getByTestId('BroadcastButton'));
+  await waitFor(() => expect(screen.getByText(new UnknownBroadcastOutcome().message)).toBeTruthy());
+  fireEvent.press(screen.getByTestId('BroadcastButton'));
+  expect(mockSha256Broadcast).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import { walletElectrum, isBtcWallet, walletTicker, formatWalletBalance } from '../../blue_modules/wallet-network';
 import { getPayjoinUrl } from '../../class/payjoin-policy';
 import React, { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
@@ -285,7 +286,10 @@ const Confirm: React.FC = () => {
     } catch (error: any) {
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
       dispatch({ type: ActionType.SET_LOADING, payload: false });
-      dispatch({ type: ActionType.SET_BUTTON_DISABLED, payload: false });
+      dispatch({
+        type: ActionType.SET_BUTTON_DISABLED,
+        payload: error instanceof UnknownBroadcastOutcome,
+      });
       presentAlert({ message: error.message });
     }
   };

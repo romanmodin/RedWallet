@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../class/btc/broadcast-error';
 import * as bitcoin from 'bitcoinjs-lib';
 import { assertBitcoinPayment } from '../class/btc/psbt';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -320,10 +321,7 @@ async function rpc<T>(walletID: string, method: string, params: unknown[]): Prom
     return result;
   } catch (error) {
     if (!broadcast) throw error;
-    if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'number') {
-      throw new Error(`SHA-256 server rejected the transaction (code ${error.code}).`);
-    }
-    throw new Error('SHA-256 submission status is unknown. Check transaction history before trying again.');
+    throw new UnknownBroadcastOutcome();
   }
 }
 
@@ -518,7 +516,7 @@ export function forWallet(walletID: string) {
       assertBitcoinPayment(hex);
       const expected = bitcoin.Transaction.fromHex(hex).getId();
       const result = await request<string>('blockchain.transaction.broadcast', [hex]);
-      if (result !== expected) throw new Error('Bitcoin broadcast result is uncertain. Check transaction history before retrying.');
+      if (result !== expected) throw new UnknownBroadcastOutcome();
       return result;
     },
   };

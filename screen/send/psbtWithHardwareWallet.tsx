@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { RouteProp, StackActions, useIsFocused, useRoute } from '@react-navigation/native';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -40,6 +41,7 @@ const PsbtWithHardwareWallet = () => {
   const routeParamsPSBT = useRef(route.params.psbt);
   const routeParamsTXHex = route.params.txhex;
   const { colors } = useTheme();
+  const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [txHex, setTxHex] = useState<string | undefined>(route.params.txhex);
   const openScannerButton = useRef<View | null>(null);
@@ -146,6 +148,7 @@ const PsbtWithHardwareWallet = () => {
       : undefined;
 
   const broadcast = async () => {
+    if (unknownOutcome) return;
     setIsLoading(true);
     const isBiometricsEnabled = await isBiometricUseCapableAndEnabled();
 
@@ -224,7 +227,7 @@ const PsbtWithHardwareWallet = () => {
     } catch (error) {
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
       setIsLoading(false);
-      console.log('error broadcasting:', error);
+      if (error instanceof UnknownBroadcastOutcome) setUnknownOutcome(true);
       const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
       presentAlert({ message });
     }
@@ -267,7 +270,7 @@ const PsbtWithHardwareWallet = () => {
           </TouchableOpacity>
           <BlueSpacing20 />
           <SecondButton
-            disabled={isLoading || (!isBtcWallet(wallet) && isElectrumDisabled)}
+            disabled={unknownOutcome || isLoading || (!isBtcWallet(wallet) && isElectrumDisabled)}
             onPress={broadcast}
             title={loc.send.confirm_sendNow}
             testID="PsbtWithHardwareWalletBroadcastTransactionButton"

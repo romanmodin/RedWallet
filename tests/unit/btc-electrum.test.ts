@@ -418,11 +418,11 @@ test('never submits bytes to a replacement on the wrong chain', async () => {
   expect(replacement.close).toHaveBeenCalled();
 });
 
-test('losing the reply after submission reports uncertainty and never resubmits', async () => {
+test.each([new Error('socket closed'), { code: -27 }, { code: 1 }])('an unacknowledged submission never resubmits: %p', async failure => {
   Btc.selectWallet('blue');
   const wallet = Btc.forWallet('blue');
   await wallet.ensureConnected();
-  mockClients[0].request.mockRejectedValueOnce(new Error('socket closed'));
+  mockClients[0].request.mockRejectedValueOnce(failure);
   await expect(wallet.broadcastV2(syntheticPayment().toHex())).rejects.toThrow('status is unknown');
   expect(mockClients[0].request).toHaveBeenCalledTimes(1);
   expect(mockClients).toHaveLength(1);
