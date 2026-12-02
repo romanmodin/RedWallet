@@ -75,7 +75,7 @@ def prepare(run=subprocess.check_output, config_path=Path('.detoxrc.json'), prot
     # --reuse deliberately skips Detox's install phase. Install once on this
     # never-used device before the test; do not terminate a nonexistent app.
     command('install', device_id, str(binary_path), timeout=120)
-    installed_path = command('get_app_container', device_id, bundle_id, 'app')
+    installed_path = command('get_app_container', device_id, bundle_id, 'app', timeout=120)
     if not Path(installed_path).is_absolute() or Path(installed_path).name != binary_path.name:
         raise ValueError('Self-test app installation could not be verified')
     if park:
