@@ -1,7 +1,8 @@
+import { forkReview, issuedAt } from './fixtures/lightningfork-invoice';
 import Clipboard from '@react-native-clipboard/clipboard';
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
-import { Alert, AppState, AppStateStatus, NativeModules, StyleSheet } from 'react-native';
+import { Alert, AppState, AppStateStatus, Linking, NativeModules, StyleSheet } from 'react-native';
 
 const mockStorage: { wallets: { type: string; hideBalance: boolean }[] } = {
   wallets: [],
@@ -1529,5 +1530,66 @@ test('requesting a new BOLT12 invoice requires explicit confirmation and respect
   } finally {
     delete nativeOffersBridge.offers;
     prompt.mockRestore();
+  }
+});
+
+test('on-chain XBT uses explicit consent, opens only the reviewed invoice and recovers browser history after remount', async () => {
+  const limits = 'https://lightningfork.com/v2/swap/submarine';
+  const nativeTransport = {
+    bridgeRequest: jest.fn(async () => ({
+      status: 200,
+      url: limits,
+      body: JSON.stringify({
+        BTC: { BTC: { limits: { minimal: 10000, maximal: 2000000 } } },
+      }),
+    })),
+    cancelBridgeRequest: jest.fn(),
+  };
+  Object.assign(bridge, nativeTransport);
+  jest.requireMock('react-native-keychain').__mockKeychainHelpers.reset();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(issuedAt * 1000);
+  const prompt = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  try {
+    const renderPay = () => render(<XBTLightning route={{ params: { mode: 'pay' } }} />);
+    const review = async (screen: ReturnType<typeof renderPay>) => {
+      await act(async () => {});
+      fireEvent.changeText(screen.getByLabelText('Invoice to pay'), forkReview.invoice);
+      bridge.invoice.mockResolvedValueOnce({
+        ...forkReview,
+        destination: 'fixture',
+      });
+      await act(async () => fireEvent.press(screen.getByText('Review invoice')));
+    };
+    const screen = renderPay();
+    await review(screen);
+    fireEvent.press(screen.getByText('Pay from on-chain XBT'));
+    expect(open).not.toHaveBeenCalled();
+    expect(nativeTransport.bridgeRequest).not.toHaveBeenCalled();
+    expect(prompt.mock.lastCall?.[1]).toContain('share this invoice');
+    const consent = prompt.mock.lastCall?.[2]?.find(button => button.text === 'Continue to LightningFork')?.onPress;
+    expect(consent).toBeDefined();
+    await act(async () => {
+      consent!();
+      consent!();
+    });
+    expect(nativeTransport.bridgeRequest).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(expect.stringContaining('destination=' + forkReview.invoice));
+    expect(bridge.invoice.mock.calls.map(args => args[0])).toEqual(['decode']);
+    screen.unmount();
+    const restarted = renderPay();
+    await review(restarted);
+    expect(restarted.queryByText('Pay 600000 sats')).toBeNull();
+    expect(restarted.queryByText('Pay from on-chain XBT')).toBeNull();
+    await act(async () => fireEvent.press(restarted.getByText('Open LightningFork history')));
+    expect(open).toHaveBeenLastCalledWith('https://lightningfork.com/history');
+    restarted.unmount();
+  } finally {
+    Reflect.deleteProperty(bridge, 'bridgeRequest');
+    Reflect.deleteProperty(bridge, 'cancelBridgeRequest');
+    clock.mockRestore();
+    prompt.mockRestore();
+    open.mockRestore();
   }
 });

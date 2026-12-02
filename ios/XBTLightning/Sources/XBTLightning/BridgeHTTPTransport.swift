@@ -36,14 +36,15 @@ public final class BridgeHTTPTransport: NSObject, URLSessionDataDelegate, @unche
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
     static func request(url value: String, method: String, body: String) throws -> URLRequest {
+        let isLightningForkLimits = value == "https://lightningfork.com/v2/swap/submarine"
         guard let url = URL(string: value), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host == "bridge.kilombino.com", parts.port == nil,
+              parts.scheme == "https", (parts.host == "bridge.kilombino.com" || isLightningForkLimits), parts.port == nil,
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               value.utf8.count <= 256, body.utf8.count <= 16384 else { throw NodeFailure.invalidReply }
         let isQuote = parts.path == "/api/quote" && parts.query == nil
         let simple = ["/api/info", "/api/pow"].contains(parts.path) && parts.query == nil
         let swap = value.range(of: #"^https://bridge\.kilombino\.com/api/swap/[0-9a-f]{64}\?t=([0-9a-f]{32})?$"#, options: .regularExpression) != nil
-        guard (isQuote && method == "POST") || ((simple || swap) && method == "GET" && body.isEmpty) else { throw NodeFailure.invalidReply }
+        guard (isQuote && method == "POST") || ((simple || swap || isLightningForkLimits) && method == "GET" && body.isEmpty) else { throw NodeFailure.invalidReply }
         if isQuote {
             guard let fields = try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
                   Set(fields.keys) == Set(["invoice", "pow"]), let invoice = fields["invoice"] as? String,

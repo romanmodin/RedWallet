@@ -10,6 +10,7 @@ export type BridgeInvoice = {
   expiresAt: number;
   cltv: number;
   chain: 'XBT' | 'SHA256';
+  featureWords: readonly number[];
 };
 export const hashPattern = /^[0-9a-f]{64}$/;
 export const nodePattern = /^(02|03)[0-9a-f]{64}$/;
@@ -17,6 +18,11 @@ export const nodePattern = /^(02|03)[0-9a-f]{64}$/;
 // Bounded cache of immutable cryptographic results, keyed by the complete signed
 // invoice. Expiration is checked against the current clock by callers, never cached.
 const verifiedInvoices = new Map<string, Readonly<BridgeInvoice>>();
+
+export function hasInvoiceFeature(words: readonly number[], bit: number): boolean {
+  const word = words[words.length - 1 - Math.floor(bit / 5)] ?? 0;
+  return Math.floor(word / 2 ** (bit % 5)) % 2 === 1;
+}
 
 // Both chains use lnbc. Classify only signed feature bits, never the HRP alone.
 export function readBridgeInvoice(value: string): BridgeInvoice {
@@ -30,7 +36,7 @@ export function readBridgeInvoice(value: string): BridgeInvoice {
   const words = raw.words.slice(0, -104);
   if (words.length < 7) throw new Error('Invalid Lightning invoice.');
   const counts = new Map<number, number>();
-  let blake = false;
+  let featureWords: readonly number[] = [];
   for (let i = 7; i < words.length; ) {
     if (i + 3 > words.length) throw new Error('Truncated invoice tag.');
     const tag = words[i],
@@ -40,10 +46,7 @@ export function readBridgeInvoice(value: string): BridgeInvoice {
     counts.set(tag, (counts.get(tag) ?? 0) + 1);
     if ([1, 5, 6, 19, 24].includes(tag) && counts.get(tag)! > 1) throw new Error('Ambiguous invoice tags.');
     if (tag === 1 && size !== 52) throw new Error('Invalid payment hash.');
-    if (tag === 5) {
-      const field = words.slice(i, i + size);
-      blake = [512, 513].some(bit => Math.floor((field[field.length - 1 - Math.floor(bit / 5)] ?? 0) / 2 ** (bit % 5)) % 2 === 1);
-    }
+    if (tag === 5) featureWords = words.slice(i, i + size);
     i += size;
   }
   // The existing decoder verifies checksum/signature and recovers the signer.
@@ -80,7 +83,8 @@ export function readBridgeInvoice(value: string): BridgeInvoice {
     destination: decoded.payeeNodeKey,
     expiresAt,
     cltv,
-    chain: blake ? 'XBT' : 'SHA256',
+    chain: [512, 513].some(bit => hasInvoiceFeature(featureWords, bit)) ? 'XBT' : 'SHA256',
+    featureWords: Object.freeze(featureWords),
   };
   if (verifiedInvoices.size >= 512) verifiedInvoices.delete(verifiedInvoices.keys().next().value!);
   verifiedInvoices.set(canonical, Object.freeze(result));

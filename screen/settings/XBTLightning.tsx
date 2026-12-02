@@ -1,4 +1,12 @@
 import CrossChainLightning from '../../components/CrossChainLightning';
+import {
+  canUseLightningFork,
+  lightningForkHistory,
+  lightningForkHandoffMessage,
+  openLightningFork,
+  wasHandedToLightningFork,
+  withInvoiceRoute,
+} from '../../blue_modules/lightning-bridge/lightningfork';
 import { readBridgeInvoice } from '../../blue_modules/lightning-bridge/invoice';
 import { crossChainBridge } from '../../blue_modules/lightning-bridge/runtime';
 import { LightningResize, selectedChannelAfterResize } from '../../blue_modules/lightning-resize';
@@ -16,6 +24,7 @@ import {
   Alert,
   AppState,
   Keyboard,
+  Linking,
   NativeModules,
   Platform,
   Pressable,
@@ -224,6 +233,11 @@ export default function XBTLightning({
   const [outgoing, setOutgoing] = useState('');
   const [invoiceFocused, setInvoiceFocused] = useState(false);
   const [review, setReview] = useState<Review>();
+  const currentReview = useRef(review);
+  currentReview.current = review;
+  const [showForkHistory, setShowForkHistory] = useState(false);
+  const forkAvailable =
+    Platform.OS === 'ios' && typeof bridge?.bridgeRequest === 'function' && typeof bridge?.cancelBridgeRequest === 'function';
   const [crossPayment, setCrossPayment] = useState<{ invoice?: string }>();
   const [channels, setChannels] = useState<Channel[]>();
   const [channelError, setChannelError] = useState(false);
@@ -505,6 +519,40 @@ export default function XBTLightning({
       clearInterval(timer);
     };
   }, [trackedPaymentHash, trackedPaymentState, trackedPaymentSats, paymentTracker]);
+  const confirmFork = (payment: Review) =>
+    Alert.alert(
+      'Open LightningFork?',
+      'RedWallet will connect directly to lightningfork.com to check its limits. If the amount fits, your browser will share this invoice with LightningFork. Review the total and save the refund backup there before sending on-chain XBT. Use the same browser to check the swap.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Continue to LightningFork',
+          onPress: () =>
+            run('LightningFork', async () => {
+              const isCurrent = () =>
+                mounted.current && navigation.isFocused() && AppState.currentState === 'active' && currentReview.current === payment;
+              try {
+                await openLightningFork(
+                  payment,
+                  async () => {
+                    if (bridge.bridgePayment && (await crossChainBridge.blocksNormalPayment(payment.hash))) return 'unknown';
+                    return paymentTracker.status(payment.hash);
+                  },
+                  isCurrent,
+                  url => Linking.openURL(url),
+                );
+                if (mounted.current) setMessage('Continue in your browser. Check LightningFork history for the swap result.');
+              } finally {
+                const handedOff = await wasHandedToLightningFork(payment.hash);
+                if (mounted.current && handedOff) {
+                  setReview(undefined);
+                  setShowForkHistory(true);
+                }
+              }
+            }),
+        },
+      ],
+    );
   const confirm = (payment: Review) =>
     Alert.alert(
       'Pay invoice?',
@@ -516,24 +564,27 @@ export default function XBTLightning({
           onPress: () =>
             runAuthorized('Pay invoice', async () => {
               setReview(undefined);
-              setPaymentAttempt({
-                hash: payment.hash,
-                sats: payment.sats,
-                outcome: { state: 'pending' },
-              });
-              const outcome = await paymentTracker.submit(payment.hash, async () => {
-                // Status lookup can finish after authentication or navigation changes.
-                if (!mounted.current || ['background', 'inactive'].includes(AppState.currentState)) {
-                  throw Object.assign(new Error('Payment canceled before submission.'), { code: 'payment_not_submitted_canceled' });
-                }
-                if (payment.bolt12Token) return bridge.offers('pay', payment.bolt12Token, '', '');
-                if (bridge.bridgePayment && (await crossChainBridge.blocksNormalPayment(payment.hash))) {
-                  throw new Error('Cross-chain payment already submitted.');
-                }
-                return bridge.payInvoice
-                  ? bridge.payInvoice(payment.invoice, payment.hash, payment.sats, payment.feeLimit)
-                  : bridge.invoice('pay', payment.invoice, payment.hash, payment.sats);
-              });
+              const payDirect = () => {
+                setPaymentAttempt({
+                  hash: payment.hash,
+                  sats: payment.sats,
+                  outcome: { state: 'pending' },
+                });
+                return paymentTracker.submit(payment.hash, async () => {
+                  // Status lookup can finish after authentication or navigation changes.
+                  if (!mounted.current || ['background', 'inactive'].includes(AppState.currentState)) {
+                    throw Object.assign(new Error('Payment canceled before submission.'), { code: 'payment_not_submitted_canceled' });
+                  }
+                  if (payment.bolt12Token) return bridge.offers('pay', payment.bolt12Token, '', '');
+                  if (bridge.bridgePayment && (await crossChainBridge.blocksNormalPayment(payment.hash))) {
+                    throw new Error('Cross-chain payment already submitted.');
+                  }
+                  return bridge.payInvoice
+                    ? bridge.payInvoice(payment.invoice, payment.hash, payment.sats, payment.feeLimit)
+                    : bridge.invoice('pay', payment.invoice, payment.hash, payment.sats);
+                });
+              };
+              const outcome = forkAvailable ? await withInvoiceRoute(payment.hash, payDirect) : await payDirect();
               if (mounted.current) {
                 setPaymentAttempt({
                   hash: payment.hash,
@@ -1271,6 +1322,14 @@ export default function XBTLightning({
                       decoded = await bridge.invoice('decode', invoice, '', '');
                     }
                     if (!mounted.current) return;
+                    if (forkAvailable && (await wasHandedToLightningFork(decoded.hash))) {
+                      if (mounted.current) {
+                        setReview(undefined);
+                        setShowForkHistory(true);
+                        setMessage(lightningForkHandoffMessage);
+                      }
+                      return;
+                    }
                     if (bridge.bridgePayment && (await crossChainBridge.blocksNormalPayment(decoded.hash))) {
                       throw new Error('This cross-chain payment is pending, uncertain or already paid. Check cross-chain history.');
                     }
@@ -1340,6 +1399,26 @@ export default function XBTLightning({
                 />
               )}
               {review && <SettingsListItem title={'Pay ' + review.sats + ' sats'} disabled={busy} onPress={() => confirm(review)} />}
+              {review && forkAvailable && canUseLightningFork(review) && (
+                <SettingsListItem
+                  title="Pay from on-chain XBT"
+                  subtitle="Swap through LightningFork in your browser"
+                  disabled={busy}
+                  onPress={() => confirmFork(review)}
+                />
+              )}
+              {showForkHistory && (
+                <SettingsListItem
+                  title="Open LightningFork history"
+                  disabled={busy}
+                  onPress={() =>
+                    run('LightningFork history', async () => {
+                      await Linking.openURL(lightningForkHistory);
+                      if (mounted.current) setMessage('Check the swap result in your browser.');
+                    })
+                  }
+                />
+              )}
             </>
           )}
           {tools && (

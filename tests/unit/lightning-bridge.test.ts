@@ -1,3 +1,4 @@
+import { canUseLightningFork } from '../../blue_modules/lightning-bridge/lightningfork';
 import { encode, sign } from 'bolt11';
 import { sha256 } from '@noble/hashes/sha256';
 import { readBridgeInvoice, provesPayment } from '../../blue_modules/lightning-bridge/invoice';
@@ -20,7 +21,15 @@ const node = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
 const preimage = '11'.repeat(32);
 const hash = Buffer.from(sha256(Buffer.from(preimage, 'hex'))).toString('hex');
 const market: BridgeMarket = { open: true, rate: 0.001, spread: 0.02, minSat: 1, maxSat: 100000 };
-function invoice({ xbt = false, msat = '100000', paymentHash = hash, expiry = 3600, timestamp = NOW / 1000, cltv = 18 } = {}): string {
+function invoice({
+  xbt = false,
+  featureBit = 512,
+  msat = '100000',
+  paymentHash = hash,
+  expiry = 3600,
+  timestamp = NOW / 1000,
+  cltv = 18,
+} = {}): string {
   return sign(
     encode({
       millisatoshis: msat,
@@ -30,7 +39,7 @@ function invoice({ xbt = false, msat = '100000', paymentHash = hash, expiry = 36
         { tagName: 'description', data: 'test only' },
         { tagName: 'expire_time', data: expiry },
         { tagName: 'min_final_cltv_expiry', data: cltv },
-        ...(xbt ? [{ tagName: 'feature_bits', data: { word_length: 103, extra_bits: { start_bit: 512, bits: [true] } } }] : []),
+        ...(xbt ? [{ tagName: 'feature_bits', data: { word_length: 103, extra_bits: { start_bit: featureBit, bits: [true] } } }] : []),
       ],
     }),
     key,
@@ -106,6 +115,18 @@ describe('signed bridge invoices and provider protocol', () => {
     expect(readBridgeInvoice(invoice({ xbt: true })).chain).toBe('XBT');
     expect(() => readBridgeInvoice(invoice().slice(0, -1) + 'x')).toThrow();
     expect(() => readBridgeInvoice('LN' + invoice().slice(2))).toThrow();
+  });
+  it('only offers LightningFork for exact whole-sat invoices with the required signed chain bit', () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const review = (input: string) => ({ invoice: input, sats: '100', hash });
+      expect(canUseLightningFork(review(invoice({ xbt: true })))).toBe(true);
+      expect(canUseLightningFork(review(invoice()))).toBe(false);
+      expect(canUseLightningFork(review(invoice({ xbt: true, featureBit: 513 })))).toBe(false);
+      expect(canUseLightningFork(review(invoice({ xbt: true, msat: '100001' })))).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
   });
   it('binds original hash, exact millisatoshis, pinned signer, chain and quote expiry', () => {
     expect(validateQuote(quoteRaw(), original(), { id: 'test', node }, NOW).payMsat).toBe('102000000');

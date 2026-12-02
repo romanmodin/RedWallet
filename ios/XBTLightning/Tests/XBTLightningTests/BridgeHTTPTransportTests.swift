@@ -48,6 +48,16 @@ final class BridgeHTTPTransportTests: XCTestCase {
         let status = origin + "/api/swap/" + String(repeating: "ab", count: 32) + "?t=" + String(repeating: "cd", count: 16)
         XCTAssertNoThrow(try BridgeHTTPTransport.request(url: status, method: "GET", body: ""))
     }
+    func testLightningForkAllowsOnlyThePublicLimitsRead() throws {
+        let limits = "https://lightningfork.com/v2/swap/submarine"
+        XCTAssertNoThrow(try BridgeHTTPTransport.request(url: limits, method: "GET", body: ""))
+        for url in [limits + "?destination=private", limits + "/", "https://lightningfork.com/api/info",
+                    "https://lightningfork.com/api/quote", limits + "/refund", "https://lightningfork.com.example/v2/swap/submarine"] {
+            XCTAssertThrowsError(try BridgeHTTPTransport.request(url: url, method: "GET", body: ""))
+        }
+        XCTAssertThrowsError(try BridgeHTTPTransport.request(url: limits, method: "POST", body: "{}"))
+        XCTAssertThrowsError(try BridgeHTTPTransport.request(url: limits, method: "GET", body: "invoice"))
+    }
     func testRedirectIsRefusedBeforeAnyFollowUpRequest() {
         let transport = client()
         defer { transport.invalidate() }
