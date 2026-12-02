@@ -305,6 +305,14 @@ jobs:
           xcrun simctl spawn booted defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           xcrun simctl spawn booted notifyutil -p com.apple.Accessibility.ReduceMotionStatusDidChange
 
+      - name: Load reviewed diagnostic driver for the exact simulator app
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 01c3bd736122e37efca31e0fe54bfa179757f719
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:tests/e2e/sha256-broadcaster.spec.js" > tests/e2e/sha256-broadcaster.spec.js
+          test "$(git diff --name-only)" = tests/e2e/sha256-broadcaster.spec.js
+
       - name: Verify native SHA-256 reconnect and broadcast outcome
         if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}
         timeout-minutes: 12

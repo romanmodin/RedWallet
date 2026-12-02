@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +42,7 @@ suite('Native SHA-256 watch-only broadcaster', () => {
     const receipt = {
       source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       txid: fixture.txid,
+      driverSha256: createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
       events: fixture.events,
     };
     fs.mkdirSync(directory, { recursive: true });
@@ -115,8 +117,16 @@ suite('Native SHA-256 watch-only broadcaster', () => {
       await waitForText(unknown);
       // A touch on the disabled React Native control must leave the outcome visible and submit no further bytes.
       const button = element(by.id('BroadcastButton'));
-      await device.tap({ x: (await button.getAttributes()).frame.x + 15, y: (await button.getAttributes()).frame.y + 15 });
+      const { frame } = await button.getAttributes();
+      const afterTap = fixture.events.length;
+      await device.tap({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 });
+      // A delayed retry must have time to reconnect before the final count is observed.
+      await waitForTip(fixture, afterTap);
+      const firstNewTip = fixture.events.length;
+      await waitForTip(fixture, firstNewTip);
       await waitForText(unknown);
+      receipt.postTapTipChecks = fixture.events.slice(afterTap).filter(event => event.method === 'blockchain.headers.subscribe').length;
+      assert(receipt.postTapTipChecks >= 2);
       assert.deepEqual(
         fixture.events.filter(e => e.method === 'blockchain.transaction.broadcast').map(e => e.outcome),
         ['acknowledged', 'dropped-reply'],
