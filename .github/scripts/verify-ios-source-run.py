@@ -52,6 +52,26 @@ def simulator_lightning_variant(jobs, required, created_at):
     return variant[0]
 
 
+def diagnostic_upload_time(log, artifact):
+    # The API rounds creation and step-end times independently. Use the upload
+    # action's own timestamp only when the same step identifies the exact bytes.
+    lines = [line.split("\t", 2)[2] for line in log.splitlines()
+             if line.startswith("build\tUpload simulator app\t")]
+    digest = artifact["digest"]
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        raise ValueError("Invalid artifact digest")
+    expected = "SHA256 digest of uploaded artifact is " + digest.split(":")[1]
+    end = "Artifact bluewallet-ios-app successfully finalized. Artifact ID " + str(artifact["id"])
+    receipts = [line.split(" ", 1)[0] for line in lines if line.partition(" ")[2] == end]
+    if len(receipts) != 1 or sum(line.partition(" ")[2] == expected for line in lines) != 1:
+        raise ValueError("Missing unique job-level artifact ID and digest")
+    finalized = datetime.fromisoformat(receipts[0].replace("Z", "+00:00"))
+    created = datetime.fromisoformat(artifact["created_at"].replace("Z", "+00:00"))
+    if abs((created - finalized).total_seconds()) > 1:
+        raise ValueError("Artifact creation time conflicts with producer log")
+    return finalized.replace(microsecond=0).isoformat()
+
+
 def main():
     mode, run_id = sys.argv[1:]
     assert run_id.isdecimal(), "Source run must be numeric"
@@ -71,7 +91,15 @@ def main():
             "gh", "api", "--paginate", "--slurp", endpoint + "/jobs?filter=all&per_page=100",
         ]))
         jobs = [job for page in pages for job in page["jobs"]]
-        variant = simulator_lightning_variant(jobs, os.environ.get("LIGHTNING_VARIANT_REQUIRED") == "true", artifact["created_at"])
+        created_at = artifact["created_at"]
+        if os.environ.get("GITHUB_REF_NAME") == "qa/sha256-native-01c3bd7":
+            builds = [job for job in jobs if job["name"] == "build"]
+            if len(builds) != 1 or builds[0]["conclusion"] != "success":
+                raise ValueError("Ambiguous diagnostic simulator producer")
+            log = subprocess.check_output(["gh", "run", "view", run_id, "-R", repository,
+                                           "--job", str(builds[0]["id"]), "--log"], text=True)
+            created_at = diagnostic_upload_time(log, artifact)
+        variant = simulator_lightning_variant(jobs, os.environ.get("LIGHTNING_VARIANT_REQUIRED") == "true", created_at)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"lightning_variant={variant}", file=output)
             print(f"artifact_id={int(artifact['id'])}", file=output)

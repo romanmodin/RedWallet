@@ -256,7 +256,9 @@ jobs:
           SOURCE_RUN: ${{ inputs.source_run_id }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify-ios-source-run.py simulator "$SOURCE_RUN"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/scripts/verify-ios-source-run.py" > "$RUNNER_TEMP/verify-qa-simulator-source.py"
+          python3 "$RUNNER_TEMP/verify-qa-simulator-source.py" simulator "$SOURCE_RUN"
           # Reuse is safe only for test/workflow/docs changes, never app changes.
           git fetch --depth=1 origin "$(cat simulator-source.txt)"
           git diff --name-only "$(cat simulator-source.txt)" HEAD > source-diff.txt
