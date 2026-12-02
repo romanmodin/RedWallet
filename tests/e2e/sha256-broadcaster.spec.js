@@ -20,6 +20,8 @@ const suite = process.env.REDWALLET_SHA256_NATIVE === '1' ? describe : describe.
 const directory = path.resolve('artifacts/sha256-session');
 const bundle = 'com.romanmodin.redwallet';
 const visible = async (id, scroll) => {
+  // Navigation is asynchronous while Detox synchronization is disabled.
+  await waitFor(element(by.id(scroll))).toExist().withTimeout(30000);
   await waitFor(element(by.id(id)))
     .toBeVisible()
     .whileElement(by.id(scroll))
