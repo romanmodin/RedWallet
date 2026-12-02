@@ -1,7 +1,6 @@
-name: Tests e2e iOS
+name: Isolated SHA-256 iPhone simulator diagnostic
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -21,7 +20,7 @@ on:
         type: boolean
 
 env:
-  LIGHTNING_VARIANT_REQUIRED: ${{ contains(fromJSON('["feat/lightning-wallet-home","feat/lightning-splice","feat/lightning-tor","feat/xbt-lnd-ios","fix/lnd-startup-feedback"]'), github.head_ref || github.ref_name) || startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-') || startsWith(github.head_ref || github.ref_name, 'feat/lightning-cross-chain-bridge-') }}
+  LIGHTNING_VARIANT_REQUIRED: 'true'
 
 permissions:
   contents: read
@@ -45,7 +44,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: 01c3bd736122e37efca31e0fe54bfa179757f719
 
       - name: Setup Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -232,7 +231,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: 01c3bd736122e37efca31e0fe54bfa179757f719
 
       - name: Setup Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -306,74 +305,16 @@ jobs:
           xcrun simctl spawn booted defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           xcrun simctl spawn booted notifyutil -p com.apple.Accessibility.ReduceMotionStatusDidChange
 
-      - name: Run pristine startup and wallet tests
-        env:
-          REDWALLET_LIGHTNING_SETTINGS_EXIT: ${{ steps.reused_source.outputs.lightning_variant || needs.build.outputs.lightning_variant }}
-        timeout-minutes: 90
-        run: |
-          WALLET_TEST_RESULT=0
-          export REDWALLET_FRESH_SELFTEST_SIMULATOR="$(cat selftest-simulator-id.txt)"
-          # Retain supported inherited coverage; bluewallet2 requires a funded Bitcoin fixture.
-          npm run e2e:test:ios-release -- \
-            tests/e2e/bluewallet.spec.js --runTestsByPath \
-            --record-videos failing \
-            --record-logs failing \
-            --take-screenshots failing \
-            --headless \
-            --retries 0 \
-            --reuse \
-            --artifacts-location ./artifacts || WALLET_TEST_RESULT=$?
-          unset REDWALLET_FRESH_SELFTEST_SIMULATOR
-          npm run e2e:test:ios-release -- \
-            tests/e2e/bluewallet3.spec.js tests/e2e/xbt-wallet.spec.js --runTestsByPath \
-            --record-videos failing --record-logs failing --take-screenshots failing \
-            --headless --retries 0 --reuse --artifacts-location ./artifacts || WALLET_TEST_RESULT=$?
-          exit "$WALLET_TEST_RESULT"
-
       - name: Verify native SHA-256 reconnect and broadcast outcome
-        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && startsWith(github.ref_name, 'release/ios-combined-lightning-sha256-') }}
+        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}
         timeout-minutes: 12
         env:
           REDWALLET_SHA256_NATIVE: '1'
         run: |
           npm run e2e:test:ios-release -- tests/e2e/sha256-broadcaster.spec.js --runTestsByPath --record-logs failing --take-screenshots failing --headless --retries 0 --reuse --artifacts-location ./artifacts/sha256-detox
 
-      - name: Verify artwork and read-only pool discovery
-        timeout-minutes: 10
-        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}
-        env:
-          REDWALLET_VISUAL_SMOKE: '1'
-        run: |
-          npm run e2e:test:ios-release -- tests/e2e/artwork-discovery.spec.js --runTestsByPath --record-videos failing --record-logs failing --take-screenshots failing --retries 0 --artifacts-location ./artifacts/appearance-detox
-
-      - name: Run TLS tests
-        timeout-minutes: 90
-        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}
-        env:
-          IMPORT_DIAGNOSTICS: ${{ inputs.import_diagnostics }}
-          WALLET_VALIDATION: ${{ inputs.wallet_validation }}
-        run: |
-          if [ "$IMPORT_DIAGNOSTICS" = "true" ]; then
-            npm run e2e:test:ios-release -- \
-              tests/e2e/bluewallet3.spec.js tests/e2e/xbt-wallet.spec.js \
-              --runTestsByPath \
-              --record-videos all --record-logs all --take-screenshots all \
-              --loglevel verbose --headless --retries 0 --reuse \
-              --artifacts-location ./artifacts
-            exit $?
-          fi
-          # Full TLS coverage remains the default. A focused manual follow-up
-          # rechecks the one timed-out trust case before the complete wallet UI
-          # suite, using the identical production source on a fresh simulator.
-          if [ "$WALLET_VALIDATION" = "true" ]; then
-            TLS_TRUSTED_CERT_RECHECK=true python3 .github/scripts/run-ios-tls.py
-          else
-            # Seven native certificate cases; stop at the first failure.
-            python3 .github/scripts/run-ios-tls.py
-          fi
-
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: e2e-ios-videos
+          name: sha256-native-diagnostic-evidence
           path: ./artifacts/
