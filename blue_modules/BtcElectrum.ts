@@ -61,43 +61,6 @@ function disconnectTransport(): void {
   emit();
 }
 
-// Only read public chain headers while maintaining a selected foreground wallet.
-function scheduleHealthCheck(delay: number): void {
-  clearTimeout(maintenanceTimer);
-  const walletID = selectedWallet;
-  if (!walletID || !foreground) return;
-  const version = sessionVersion;
-  maintenanceTimer = setTimeout(async () => {
-    try {
-      await ensureConnected(walletID, true);
-    } catch {
-      // A manual send reports configuration and connectivity errors to the user.
-    } finally {
-      if (version === sessionVersion) scheduleHealthCheck(HEALTH_CHECK_INTERVAL);
-    }
-  }, delay);
-}
-
-export function forceDisconnect(): void {
-  sessionVersion++;
-  connecting = undefined;
-  disconnectTransport();
-  scheduleHealthCheck(0);
-}
-
-/** Merely storing/restoring a BTC wallet must never create a connection. */
-export function selectWallet(walletID?: string): void {
-  if (selectedWallet === walletID) return;
-  selectedWallet = walletID;
-  forceDisconnect();
-}
-
-export function setForeground(value: boolean): void {
-  if (foreground === value) return;
-  foreground = value;
-  forceDisconnect();
-}
-
 export const isSelected = (walletID: string): boolean => foreground && selectedWallet === walletID;
 
 function requireSelected(walletID: string): void {
@@ -206,43 +169,6 @@ function queueConfigurationChange(change: () => Promise<void>): Promise<void> {
 }
 
 /** An explicit save probes protocol/chain only; no wallet address or transaction is requested. */
-export function setPreferredServer(value: BtcElectrumServer): Promise<void> {
-  const server = validateServerConfiguration(value);
-  return queueConfigurationChange(async () => {
-    const probe = makeClient(server);
-    probe.onError = () => {};
-    try {
-      await bounded(probe.initElectrum({ client: 'RedWallet BTC server check', version: '1.4' }, { maxRetry: 0 }));
-      const header = await bounded(probe.blockchainBlock_header(BTC_CHECKPOINT_HEIGHT));
-      if (!isBitcoinCheckpoint(header))
-        throw new BtcServerCheckError('This server is not on the Bitcoin SHA-256 chain. BTC settings were not saved.');
-      const latest: any = await bounded(probe.blockchainHeaders_subscribe());
-      if (!Number.isSafeInteger(latest?.height) || latest.height < BTC_CHECKPOINT_HEIGHT) {
-        throw new BtcServerCheckError('The BTC server returned an invalid chain height. Settings were not saved.');
-      }
-    } catch (error) {
-      if (error instanceof BtcServerCheckError) throw error;
-      throw new Error(
-        'Could not verify the BTC server. Check the host, port, SSL selection and trusted certificate. Settings were not saved.',
-      );
-    } finally {
-      try {
-        probe.close();
-      } catch {}
-    }
-    // One atomic preference write; never touch XBT's separate configuration.
-    await AsyncStorage.setItem(BTC_SERVER_SETTINGS_KEY, JSON.stringify(server));
-    forceDisconnect();
-  });
-}
-
-export function resetPreferredServer(): Promise<void> {
-  return queueConfigurationChange(async () => {
-    await AsyncStorage.removeItem(BTC_SERVER_SETTINGS_KEY);
-    forceDisconnect();
-  });
-}
-
 async function checkConnection(walletID: string, version: number): Promise<boolean> {
   const current = () => isSelected(walletID) && version === sessionVersion;
   const active = client;
@@ -299,6 +225,80 @@ async function ensureConnected(walletID: string, refreshTip = false): Promise<bo
   } finally {
     if (connecting === attempt) connecting = undefined;
   }
+}
+
+// Only read public chain headers while maintaining a selected foreground wallet.
+function scheduleHealthCheck(delay: number): void {
+  clearTimeout(maintenanceTimer);
+  const walletID = selectedWallet;
+  if (!walletID || !foreground) return;
+  const version = sessionVersion;
+  maintenanceTimer = setTimeout(async () => {
+    try {
+      await ensureConnected(walletID, true);
+    } catch {
+      // A manual send reports configuration and connectivity errors to the user.
+    } finally {
+      if (version === sessionVersion) scheduleHealthCheck(HEALTH_CHECK_INTERVAL);
+    }
+  }, delay);
+}
+
+export function forceDisconnect(): void {
+  sessionVersion++;
+  connecting = undefined;
+  disconnectTransport();
+  scheduleHealthCheck(0);
+}
+
+/** Merely storing/restoring a BTC wallet must never create a connection. */
+export function selectWallet(walletID?: string): void {
+  if (selectedWallet === walletID) return;
+  selectedWallet = walletID;
+  forceDisconnect();
+}
+
+export function setForeground(value: boolean): void {
+  if (foreground === value) return;
+  foreground = value;
+  forceDisconnect();
+}
+
+export function setPreferredServer(value: BtcElectrumServer): Promise<void> {
+  const server = validateServerConfiguration(value);
+  return queueConfigurationChange(async () => {
+    const probe = makeClient(server);
+    probe.onError = () => {};
+    try {
+      await bounded(probe.initElectrum({ client: 'RedWallet BTC server check', version: '1.4' }, { maxRetry: 0 }));
+      const header = await bounded(probe.blockchainBlock_header(BTC_CHECKPOINT_HEIGHT));
+      if (!isBitcoinCheckpoint(header))
+        throw new BtcServerCheckError('This server is not on the Bitcoin SHA-256 chain. BTC settings were not saved.');
+      const latest: any = await bounded(probe.blockchainHeaders_subscribe());
+      if (!Number.isSafeInteger(latest?.height) || latest.height < BTC_CHECKPOINT_HEIGHT) {
+        throw new BtcServerCheckError('The BTC server returned an invalid chain height. Settings were not saved.');
+      }
+    } catch (error) {
+      if (error instanceof BtcServerCheckError) throw error;
+      throw new Error(
+        'Could not verify the BTC server. Check the host, port, SSL selection and trusted certificate. Settings were not saved.',
+      );
+    } finally {
+      try {
+        probe.close();
+      } catch {}
+    }
+    // One atomic preference write; never touch XBT's separate configuration.
+    await AsyncStorage.setItem(BTC_SERVER_SETTINGS_KEY, JSON.stringify(server));
+    forceDisconnect();
+  });
+}
+
+export function resetPreferredServer(): Promise<void> {
+  return queueConfigurationChange(async () => {
+    await AsyncStorage.removeItem(BTC_SERVER_SETTINGS_KEY);
+    forceDisconnect();
+  });
 }
 
 async function rpc<T>(walletID: string, method: string, params: unknown[]): Promise<T> {

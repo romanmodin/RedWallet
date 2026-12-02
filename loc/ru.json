@@ -298,7 +298,6 @@
     "lightning_settings_explain": "Чтобы подключиться к своей LND-ноде, установите LNDhub и укажите его URL. Новые кошельки будут использовать его.",
     "lndhub_github": "Репозиторий GitHub",
     "network": "Сеть",
-    "network_broadcast": "Отправить транзакцию",
     "network_electrum": "Electrum-сервер",
     "electrum_suggested_description": "Если сервер по умолчанию не выбран, будет использован случайный.",
     "notifications": "Уведомления",

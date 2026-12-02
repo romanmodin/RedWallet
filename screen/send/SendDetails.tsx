@@ -691,7 +691,10 @@ const SendDetails = () => {
         !(await (isBtcWallet(wallet)
           ? confirm('Confirm BTC payment', 'BTC and XBT addresses look the same. Confirm that every recipient expects Bitcoin (BTC).')
           : skipReplayCheck
-            ? confirm('Disable XBT-only protection for this send?', 'Confirm the recipient expects XBT. If these coins also exist on the SHA-256 chain, someone could replay this payment there. Your next send will use protection again.')
+            ? confirm(
+                'Disable XBT-only protection for this send?',
+                'Confirm the recipient expects XBT. If these coins also exist on the SHA-256 chain, someone could replay this payment there. Your next send will use protection again.',
+              )
             : confirmXbtPayment()))
       ) {
         setIsLoading(false);
@@ -1508,11 +1511,24 @@ const SendDetails = () => {
         {isLoading ? (
           <ActivityIndicator />
         ) : (
-          <Button onPress={() => createTransaction()} disabled={isDisabled} title={loc.send.details_next} testID="CreateTransactionButton" />
+          <Button
+            onPress={() => createTransaction()}
+            disabled={isDisabled}
+            title={loc.send.details_next}
+            testID="CreateTransactionButton"
+          />
         )}
-        {!isLoading && wallet?.type === WatchOnlyWallet.type && wallet instanceof WatchOnlyWallet && wallet.getHardwareSigningMode() === 'standard' && (
-          <Button title="Disable XBT-only protection for this send" testID="SkipReplayCheckOnce" disabled={isDisabled} onPress={() => createTransaction(true)} />
-        )}
+        {!isLoading &&
+          wallet?.type === WatchOnlyWallet.type &&
+          wallet instanceof WatchOnlyWallet &&
+          wallet.getHardwareSigningMode() === 'standard' && (
+            <Button
+              title="Disable XBT-only protection for this send"
+              testID="SkipReplayCheckOnce"
+              disabled={isDisabled}
+              onPress={() => createTransaction(true)}
+            />
+          )}
       </View>
     );
   };
