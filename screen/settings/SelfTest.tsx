@@ -1,4 +1,4 @@
-import { runKilojoinNativeSelfTest } from '../../class/xbt/kilojoin/native-self-test';
+import { probeColdLaunchVault, runKilojoinNativeSelfTest } from '../../class/xbt/kilojoin/native-self-test';
 import { runBip84ReplacementSelfTest } from '../../class/xbt/bip84-self-test';
 import { runTaprootSigningSelfTest } from '../../class/xbt/taproot-self-test';
 import BIP32Factory from 'bip32';
@@ -6,7 +6,7 @@ import bip38 from 'bip38';
 import * as bip39 from 'bip39';
 import * as bitcoin from 'bitcoinjs-lib';
 import React, { Component } from 'react';
-import { Linking, NativeModules, StyleSheet, View } from 'react-native';
+import { Linking, NativeModules, Platform, Settings, StyleSheet, View } from 'react-native';
 // @ts-ignore theres no type declaration for this
 import BlueCrypto from 'react-native-blue-crypto';
 import wif from 'wif';
@@ -37,6 +37,7 @@ import { SettingsSection, SettingsScrollView, settingsCardContent } from '../../
 const bip32 = BIP32Factory(ecc);
 
 type TState = {
+  coldLaunchResult?: string;
   started?: boolean;
   isLoading?: boolean;
   isOk?: boolean;
@@ -67,6 +68,18 @@ export default class SelfTest extends Component {
       started: false,
       isLoading: false,
     };
+  }
+
+  componentDidMount() {
+    if (Platform.OS !== 'ios') return;
+    const mode = Settings.get('KilojoinTestPhase');
+    const pool = Settings.get('KilojoinTestPool');
+    if ((mode === 'save' || mode === 'recover') && typeof pool === 'string') {
+      probeColdLaunchVault(mode, pool).then(
+        coldLaunchResult => this.setState({ coldLaunchResult }),
+        () => this.setState({ coldLaunchResult: 'failed' }),
+      );
+    }
   }
 
   onPressImportDocument = async () => {
@@ -428,6 +441,7 @@ const SelfTestContent: React.FC<{
     <SettingsScrollView automaticallyAdjustContentInsets contentInsetAdjustmentBehavior="automatic">
       <SettingsSection>
         <View style={settingsCardContent}>
+          {state.coldLaunchResult && <BlueText testID="KilojoinColdLaunchResult">{state.coldLaunchResult}</BlueText>}
           {selfTestResult}
           {!state.isLoading && (
             <>

@@ -11,7 +11,7 @@ fun main(args: Array<String>) {
     val paymentValues = List(paymentCount) { if (it == paymentCount - 1) count * 10000L - 330L * (paymentCount - 1) else 330L }
     fun pub(n: Long) = Secp256k1.compress(Secp256k1.multiply(BigInteger.valueOf(n), Secp256k1.G))
     fun script(n: Long) = Address.scriptPubKey(pub(n), type)
-    val newPool = PoolSession.newPool(10000, 2.0, 5, 1, script = type, v3 = true, outputs = count, payments = paymentValues)
+    val newPool = testPool(type, count, paymentValues)
     val fixture = if (args.size > 3) JSONObject(args[3]) else null
     fun rpc(method: String, vararg values: String): String {
         val config = fixture!!.getJSONArray("cli")
@@ -22,7 +22,7 @@ fun main(args: Array<String>) {
         return result
     }
     val coin = if (fixture == null) CoinjoinTx.Coin("22".repeat(32), 0, 100000, pub(2), type) else fixture.getJSONObject("coin").let { CoinjoinTx.Coin(it.getString("txid"), it.getInt("vout"), it.getLong("value"), pub(2), type) }
-    val state = PoolSession.newState(newPool.terms, true, newPool.secret, listOf(coin), listOf(BigInteger.TWO), listOf("public-fixture"), List(paymentCount) { script(30L + it) }, script(4), creatorSecret = newPool.creatorSecret, blindPriv = newPool.blindPriv)
+    val state = PoolSession.newState(newPool.terms, true, newPool.secret, listOf(coin), listOf(BigInteger.TWO), listOf("public-fixture"), List(if (paymentCount == 0) count else paymentCount) { script(30L + it) }, script(4), creatorSecret = newPool.creatorSecret, blindPriv = newPool.blindPriv)
     val env = object: PoolSession.Env {
         override fun coinUnspent(c: CoinjoinTx.Coin): Boolean = if (fixture != null) {
             val result = rpc("gettxout", c.txid, c.vout.toString())

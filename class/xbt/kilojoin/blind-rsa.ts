@@ -14,7 +14,7 @@ function bytes(n: bigint, length: number): Buffer {
   return Buffer.from(n.toString(16).padStart(length * 2, '0'), 'hex');
 }
 export function publicKey(encoded: string): PublicKey {
-  if (typeof encoded !== 'string' || encoded.length > 1032 || !/^[1-9a-f][0-9a-f]*:10001$/.test(encoded))
+  if (typeof encoded !== 'string' || encoded.length > 1032 || !/^[1-9a-f][0-9a-f]*:0?10001$/.test(encoded))
     throw new Error('Invalid RSA key');
   const n = BigInt('0x' + encoded.split(':')[0]);
   const bits = n.toString(2).length;

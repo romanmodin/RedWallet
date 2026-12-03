@@ -1,4 +1,4 @@
-/** Kilojoin v3/v4/v5 wire helpers; adapted from Kilombino (Apache-2.0). */
+/** Kilojoin v3–v6 wire helpers; adapted from Kilombino (Apache-2.0). */
 import { hex, mac, utf8Hash, verifyEvent, NostrEvent } from './crypto';
 import { publicKey } from './blind-rsa';
 import { Coin, outpoint, paymentAmounts } from './transaction';
@@ -8,8 +8,14 @@ export const PROTOCOL_VERSION = 3;
 export const V5_ENABLED = true; // Joining only; subject to the same experimental and release gates.
 export const V4_ENABLED = true; // Experimental opt-in; release requires exact-source native qualification.
 export const RELAY = 'wss://relay.kilombino.com';
-export type Terms = {
-  v: 3 | 4 | 5;
+type PoolWindows = Readonly<{
+  vote: number;
+  outputs: number;
+  sign: number;
+  final: number;
+}>;
+type PoolVersion = { v: 3 | 4 | 5 } | { v: 6; async: PoolWindows; payments: readonly number[]; outputs: number };
+export type Terms = PoolVersion & {
   payments?: readonly number[];
   outputs?: number;
   app: string;
@@ -36,11 +42,44 @@ function integer(n: unknown, min: number, max: number): boolean {
 export function outputCount(terms: Pick<Terms, 'v' | 'outputs'>): number {
   if (terms.v === 3 && (terms.outputs === undefined || terms.outputs === 1)) return 1;
   if (terms.v === 4 && integer(terms.outputs, 2, 5)) return terms.outputs!;
-  if (terms.v === 5 && integer(terms.outputs, 1, 5)) return terms.outputs!;
+  if ((terms.v === 5 || terms.v === 6) && integer(terms.outputs, 1, 5)) return terms.outputs!;
   throw new Error('Invalid protocol output count');
 }
 
-export function parsePool(event: NostrEvent, now: number, allowV4 = V4_ENABLED, allowV5 = V5_ENABLED): Readonly<Terms> {
+export function isPaymentPool(terms: Terms): boolean {
+  return terms.v === 5 || (terms.v === 6 && terms.payments.length > 0);
+}
+
+export function termsHash(terms: Terms & { v: 6 }): string {
+  const windows = terms.async;
+  return utf8Hash(
+    [
+      'kilojoin/v6/terms',
+      terms.v,
+      terms.network,
+      terms.id,
+      terms.public_key,
+      terms.denomination,
+      Math.round(terms.fee_rate * 1000),
+      terms.min_peers,
+      terms.max_peers,
+      terms.private,
+      terms.timeout,
+      terms.script,
+      terms.max_inputs,
+      terms.creator,
+      terms.blind_key,
+      terms.outputs,
+      terms.payments.join(','),
+      windows.vote,
+      windows.outputs,
+      windows.sign,
+      windows.final,
+    ].join('|'),
+  ).toString('hex');
+}
+
+export function parsePool(event: NostrEvent, now: number, allowV4 = V4_ENABLED, allowV5 = V5_ENABLED, allowV6 = false): Readonly<Terms> {
   if (
     !integer(now, 0, Number.MAX_SAFE_INTEGER) ||
     !verifyEvent(event) ||
@@ -52,7 +91,7 @@ export function parsePool(event: NostrEvent, now: number, allowV4 = V4_ENABLED, 
   const t = JSON.parse(event.content) as Terms;
   if (
     !t ||
-    (t.v !== 3 && !(allowV4 && t.v === 4) && !(allowV5 && t.v === 5)) ||
+    (t.v !== 3 && !(allowV4 && t.v === 4) && !(allowV5 && t.v === 5) && !(allowV6 && t.v === 6)) ||
     t.network !== 'blake2b' ||
     t.app !== 'kilowallet' ||
     typeof t.id !== 'string' ||
@@ -87,9 +126,31 @@ export function parsePool(event: NostrEvent, now: number, allowV4 = V4_ENABLED, 
   )
     throw new Error('Invalid pool terms');
   publicKey(t.blind_key);
+  if (t.v === 6) {
+    const windows = t.async;
+    if (
+      !windows ||
+      !integer(windows.vote, 600, 3600) ||
+      !integer(windows.outputs, 300, 1800) ||
+      !integer(windows.sign, 1200, 7200) ||
+      !integer(windows.final, t.timeout + 1, t.timeout + 86400) ||
+      !Array.isArray(t.payments)
+    )
+      throw new Error('Invalid asynchronous pool terms');
+    const payments = t.payments.length ? paymentAmounts(t.payments, t.denomination, t.outputs) : [];
+    return Object.freeze({
+      ...t,
+      async: Object.freeze({ ...windows }),
+      payments: Object.freeze(payments),
+    });
+  }
   return Object.freeze({
     ...t,
-    ...(t.v === 5 ? { payments: Object.freeze(paymentAmounts(t.payments, t.denomination, outputCount(t))) } : {}),
+    ...(t.v === 5
+      ? {
+          payments: Object.freeze(paymentAmounts(t.payments, t.denomination, outputCount(t))),
+        }
+      : {}),
   });
 }
 export const passwordKey = (pool: string, password: string): Buffer => utf8Hash(`kilojoin/v1/pw|${pool}|${password}`);

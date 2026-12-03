@@ -15,6 +15,7 @@ type ActivePool = {
   requestedClose?: boolean;
   reconnectAfter?: number;
   confirmAfter?: number;
+  protocolAfter?: number;
 };
 type Listener = (active: Readonly<ActivePool> | undefined) => void;
 
@@ -113,11 +114,26 @@ export class ActivePoolController {
       }
       return;
     }
-    if (['complete', 'aborted', 'uncertain'].includes(journal.phase) || now >= journal.deadline) return;
+    if (
+      ['complete', 'aborted', 'uncertain'].includes(journal.phase) ||
+      (now >= journal.deadline && !(client.terms?.v === 6 && session.phase === 'signed'))
+    )
+      return;
     if (view.relayInterrupted) {
       if (now < (active.reconnectAfter ?? 0)) return;
       active.reconnectAfter = now + 20;
       await this.perform(() => client.reconnectRelay());
+      return;
+    }
+    if (client.terms?.v === 6 && !view.error && now >= (active.protocolAfter ?? 0)) {
+      active.protocolAfter = now + 30;
+      try {
+        await this.perform(() => client.refreshAsyncRound(now));
+      } catch {
+        // A retry of an already authorized message can wait for the next foreground tick.
+      }
+      // Relay catch-up can replace the review or report an error while we await it.
+      // The next tick rechecks the current view and deadline before acting.
       return;
     }
     if (!active.automatic || view.error || now >= session.deadline) return;
