@@ -13,10 +13,10 @@ name: Assign verified BTC and XBT Lightning internal iOS beta
   workflow_dispatch:
     inputs:
       upload_run_id:
-        description: Verified BTC and XBT Lightning upload for build 1795793230
+        description: Verified BTC and XBT Lightning upload for build 1796286074
         required: true
         type: string
-        default: "46032403508"
+        default: "47069714633"
 permissions:
   contents: read
   actions: read
