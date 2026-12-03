@@ -33,6 +33,7 @@ import { useTheme } from '../../components/themes';
 import { usePaymentAuthorization } from '../../hooks/usePaymentAuthorization';
 import { useSecretExport } from '../../hooks/useSecretExport';
 import XBTLightningNodeName from '../../components/XBTLightningNodeName';
+import XBTLightningFirstSetup, { SetupOptions } from '../../components/XBTLightningFirstSetup';
 import XBTLightningNetwork from '../../components/XBTLightningNetwork';
 import XBTLightningChannelLimits, { ChannelPaymentLimits, OpeningLimits } from '../../components/XBTLightningChannelLimits';
 import XBTLightningChannelFunds from '../../components/XBTLightningChannelFunds';
@@ -279,6 +280,10 @@ export default function XBTLightning({
   const [savedOffers, setSavedOffers] = useState<SavedOffer[]>([]);
   const [selectedOffer, setSelectedOffer] = useState<SavedOffer>();
   const [lightningPeer, setLightningPeer] = useState('');
+  const [setupOptions, setSetupOptions] = useState<SetupOptions>();
+  const [setupDismissed, setSetupDismissed] = useState(false);
+  const [setupNotice, setSetupNotice] = useState('');
+  const [setupRevision, setSetupRevision] = useState(0);
   const [outgoing, setOutgoing] = useState('');
   const [invoiceFocused, setInvoiceFocused] = useState(false);
   const [review, setReview] = useState<Review>();
@@ -536,6 +541,29 @@ export default function XBTLightning({
       subscription.remove();
     };
   }, [status, refreshChannels]);
+  useEffect(() => {
+    if (!bridge.firstSetup || (status !== 'Needs setup' && status !== 'Running')) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const options: SetupOptions = await bridge.firstSetup('get', '');
+        if (!active) return;
+        setSetupOptions(options);
+        if (options.peer) setLightningPeer(current => current || options.peer);
+        if (options.pending && status === 'Running') {
+          const applied = await bridge.firstSetup('apply', '');
+          if (active) setSetupOptions(applied);
+        }
+        if (active) setSetupNotice('');
+      } catch (error) {
+        if (active) setSetupNotice(error instanceof Error ? error.message : 'Could not finish Lightning connection setup.');
+      }
+    };
+    refresh();
+    return () => {
+      active = false;
+    };
+  }, [status, setupRevision]);
   const trackedPaymentHash = paymentAttempt?.hash;
   const trackedPaymentState = paymentAttempt?.outcome.state;
   const trackedPaymentSats = paymentAttempt?.sats;
@@ -669,6 +697,27 @@ export default function XBTLightning({
       ],
     );
   };
+  if (status === 'Needs setup' && setupOptions && !setupDismissed) {
+    return (
+      <XBTLightningFirstSetup
+        options={setupOptions}
+        onClose={() => setSetupDismissed(true)}
+        onContinue={async choice => {
+          const options: SetupOptions = await bridge.firstSetup('create', JSON.stringify(choice));
+          if (!mounted.current) return;
+          setSetupOptions(options);
+          setLightningPeer(options.peer);
+          setStatus('Starting');
+          setSetupDismissed(true);
+          if (/\.onion:/i.test(choice.peer + ' ' + choice.tower) && !torActive) {
+            setMessage(
+              'Onion connections use Tor. If the node started in direct mode, restart RedWallet to apply the connection settings.',
+            );
+          }
+        }}
+      />
+    );
+  }
   return (
     <SettingsScrollView
       ref={scrollView}
@@ -731,8 +780,19 @@ export default function XBTLightning({
           <SettingsListItem
             title={status === 'Locked' ? 'Unlock Lightning wallet' : 'Create Lightning wallet'}
             disabled={busy}
-            onPress={() => node('setup')}
+            onPress={() => {
+              if (status === 'Needs setup' && bridge.firstSetup) {
+                setSetupDismissed(false);
+                setSetupRevision(value => value + 1);
+              } else node('setup');
+            }}
           />
+        )}
+        {!!setupNotice && (
+          <>
+            <SettingsFootnote>{setupNotice}</SettingsFootnote>
+            <SettingsListItem title="Retry Lightning setup settings" disabled={busy} onPress={() => setSetupRevision(value => value + 1)} />
+          </>
         )}
         <SettingsListItem testID="LightningRefreshStatus" title="Refresh status" disabled={busy} onPress={() => node('status')} />
       </SettingsSection>
@@ -961,7 +1021,9 @@ export default function XBTLightning({
                   })
                 }
               />
-              <SettingsFootnote>CHANNEL AMOUNT (SATS) · MAX 100,000,000 (1 XBT)</SettingsFootnote>
+              <SettingsFootnote>
+                {'CHANNEL AMOUNT (SATS) · MAX ' + Number(setupOptions?.limit ?? 100000000).toLocaleString() + ' SATS'}
+              </SettingsFootnote>
               <TextInput
                 accessibilityLabel="New channel sats"
                 style={[
@@ -1008,6 +1070,7 @@ export default function XBTLightning({
                   busy ||
                   !lightningPeer ||
                   !validLightningChannelOpenSats(channelSats) ||
+                  Number(channelSats) > Number(setupOptions?.limit ?? 100000000) ||
                   !validLightningFeeRate(channelFeeRate) ||
                   !openingMinimumValid
                 }

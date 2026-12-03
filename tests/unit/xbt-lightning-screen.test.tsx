@@ -1722,3 +1722,47 @@ describe('Node and channel balances available before fee', () => {
     }
   });
 });
+
+describe('first-time Lightning setup', () => {
+  const options = { defaultPeer: 'preset-peer', defaultTower: 'preset-tower', peer: '', tower: '', limit: '100000000', pending: false };
+  const firstSetup = jest.fn();
+  beforeEach(() => {
+    firstSetup.mockReset().mockResolvedValue(options);
+    Object.assign(bridge, { firstSetup });
+  });
+  afterEach(() => Reflect.deleteProperty(bridge, 'firstSetup'));
+  test.each(['Stopped', 'Locked', 'Syncing', 'Running', 'Failed'])('skips the wizard when the node is %s', async status => {
+    bridge.run.mockResolvedValue(status);
+    const screen = render(<XBTLightning />);
+    await act(async () => {});
+    expect(screen.queryByText('Set up Lightning')).toBeNull();
+    expect(firstSetup.mock.calls.some(([action]) => action === 'create')).toBe(false);
+  });
+  test('validates edits, saves choices at sat precision, and leaves funding to the user', async () => {
+    bridge.run.mockResolvedValue('Needs setup');
+    const screen = render(<XBTLightning />);
+    await act(async () => {});
+    expect(screen.getByText('Kilombino')).toBeTruthy();
+    expect(screen.getByText('1 XBT')).toBeTruthy();
+    fireEvent.press(screen.getByText('Custom'));
+    fireEvent.changeText(screen.getByLabelText('Starting node address'), 'custom-peer');
+    fireEvent.changeText(screen.getByLabelText('Watchtower address'), 'custom-tower');
+    fireEvent.changeText(screen.getByLabelText('Channel opening limit in XBT'), '1.00000001');
+    await act(async () => fireEvent.press(screen.getByText('Continue')));
+    expect(screen.getByText(/Enter an opening limit/)).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Channel opening limit in XBT'), '0.05000001');
+    await act(async () => fireEvent.press(screen.getByText('Continue')));
+    expect(firstSetup).toHaveBeenCalledWith('create', JSON.stringify({ peer: 'custom-peer', tower: 'custom-tower', limit: '5000001' }));
+    expect(bridge.invoice).not.toHaveBeenCalled();
+  });
+  test('back keeps recovery available and allows reopening setup', async () => {
+    bridge.run.mockResolvedValue('Needs setup');
+    const screen = render(<XBTLightning />);
+    await act(async () => {});
+    fireEvent.press(screen.getByLabelText('Back to Lightning settings'));
+    expect(screen.getByText('Restore Lightning wallet from file')).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByText('Create Lightning wallet')));
+    expect(screen.getByText('Set up Lightning')).toBeTruthy();
+    expect(firstSetup.mock.calls.every(([action]) => action === 'get')).toBe(true);
+  });
+});

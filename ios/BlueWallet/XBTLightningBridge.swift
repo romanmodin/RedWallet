@@ -294,6 +294,22 @@ final class XBTLightningBridge: NSObject {
         }
     }
 
+    @objc(firstSetup:value:resolver:rejecter:)
+    func firstSetup(_ action: String, value: String, resolver resolve: @escaping RCTPromiseResolveBlock,
+                    rejecter reject: @escaping RCTPromiseRejectBlock) {
+        Task {
+            do {
+                switch action {
+                case "get": break
+                case "create": try await RegtestNode.shared.setupOrUnlock(firstSetup: value)
+                case "apply": try await RegtestNode.shared.applyFirstSetup()
+                default: throw NSError(domain: "LightningSetup", code: 1)
+                }
+                resolve(try await RegtestNode.shared.firstSetupOptions())
+            } catch { reject("first_setup_failed", error.localizedDescription, nil) }
+        }
+    }
+
     @objc(run:peer:resolver:rejecter:)
     func run(_ action: String, peer: String, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
         Task {

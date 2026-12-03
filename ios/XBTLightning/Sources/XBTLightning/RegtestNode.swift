@@ -32,6 +32,7 @@ public actor RegtestNode {
     private let daemonObservation = DaemonObservation()
     var offerOperationBusy = false
     var offerReview: Bolt12Review?
+    var firstSetupTask: Task<Void, Error>?
     private var provisioning = false
     var spliceReviews = SpliceReviews()
     var splicingPoints: Set<String> = []
@@ -286,6 +287,9 @@ public actor RegtestNode {
         defer { provisioning = false }
         guard try await status() == "Needs setup" else { throw NodeFailure.invalidRecovery }
         let material = try RecoveryFile.open(file, phrase: phrase, mainnet: mainnet)
+        if try FirstLightningSetup.load(firstSetupFile()) != nil {
+            try FileManager.default.removeItem(at: firstSetupFile())
+        }
         let saved = try await credentials(create: true, restoring: material.words)
         let snapshot = ProtoFields.field(2, data: ProtoFields.field(2, data: material.channelBackup))
         var request = ProtoFields.field(1, data: saved.password) + ProtoFields.field(4, integer: 2500) + ProtoFields.field(5, data: snapshot)
@@ -293,18 +297,25 @@ public actor RegtestNode {
         _ = try await rpc { LndmobileInitWallet(request, $0) }
     }
 
-    public func setupOrUnlock() async throws {
+    public func setupOrUnlock(firstSetup: String? = nil) async throws {
         guard !provisioning else { throw NodeFailure.invalidReply }
         provisioning = true
         defer { provisioning = false }
         switch try await status() {
         case "Needs setup":
+            if let input = firstSetup {
+                guard mainnet else { throw NodeFailure.invalidReply }
+                let settings = try FirstLightningSetup(input)
+                if settings.needsTor { try selectTransport("tor") }
+                try settings.save(firstSetupFile())
+            }
             let saved = try await credentials(create: true)
             var request = ProtoFields.field(1, data: saved.password)
             for word in saved.words { request += ProtoFields.field(2, data: word) }
             _ = try await rpc { LndmobileInitWallet(request, $0) }
             try? FileManager.default.removeItem(at: pendingCreationURL())
         case "Locked":
+            guard firstSetup == nil else { throw NodeFailure.invalidReply }
             let saved = try await credentials(create: false)
             _ = try await rpc { LndmobileUnlockWallet(ProtoFields.field(1, data: saved.password), $0) }
         default: throw NodeFailure.invalidReply

@@ -79,6 +79,8 @@ export default function LndWalletHome({ wallet }: { wallet: LndWallet }) {
   const { xbtPriceQuote } = useSettings();
   const [displayUnit, setDisplayUnit] = useState(wallet.getDisplayUnit());
   const unitSaving = useRef(false);
+  const checkedSetup = useRef(false);
+  const [setupWarning, setSetupWarning] = useState('');
   const formatAmount = (sats: number | string) => formatLndAmount(sats, displayUnit, xbtPriceQuote);
   const exactAmount = (sats: string) =>
     wallet.hideBalance
@@ -199,6 +201,23 @@ export default function LndWalletHome({ wallet }: { wallet: LndWallet }) {
         }
         const node = wallet.overview?.node;
         if (!node) throw new Error('Missing Lightning node identity.');
+        if (bridge.firstSetup && (!checkedSetup.current || pulled)) {
+          checkedSetup.current = true;
+          // Connecting can take time over Tor. Keep the dashboard usable during the attempt.
+          bridge
+            .firstSetup('get', '')
+            .then(async (settings: { pending: boolean }) => {
+              if (!isCurrent()) {
+                checkedSetup.current = false;
+                return;
+              }
+              if (settings.pending) await bridge.firstSetup('apply', '');
+              if (isCurrent()) setSetupWarning('');
+            })
+            .catch(() => {
+              if (isCurrent()) setSetupWarning('Connection setup is pending. Open Lightning settings to retry.');
+            });
+        }
         const pages = nativeHistory?.node === node ? nativeHistory.pages : {};
         const kinds: (keyof Pages)[] = tab === 'transactions' ? ['payments', 'invoices'] : tab === 'funding' ? ['funding'] : [];
         const updates: Pages = {};
@@ -588,6 +607,11 @@ export default function LndWalletHome({ wallet }: { wallet: LndWallet }) {
             )}
             {!wallet.hideBalance && <XbtFiatEstimate satoshis={wallet.getBalance()} style={styles.fiat} />}
           </>
+        )}
+        {!!setupWarning && (
+          <Text accessibilityLiveRegion="polite" style={styles.status}>
+            {setupWarning}
+          </Text>
         )}
         {(detailsExpanded || message !== connectedMessage) && (
           <Text accessibilityLiveRegion="polite" style={styles.status}>

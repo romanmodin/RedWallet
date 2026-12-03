@@ -67,6 +67,10 @@ extension RegtestNode {
     public func openChannel(to key: String, sats: UInt64, feeRate: UInt64 = 1,
                             minReceiveSats: UInt64? = nil, maxReceiveSats: UInt64? = nil) async throws -> String {
         guard sats <= LightningAmounts.maxChannelOpenSats else { throw NodeFailure.channelOpeningLimit }
+        if mainnet, let settings = try FirstLightningSetup.load(firstSetupFile()), sats > settings.limit {
+            throw NSError(domain: "LightningSetup", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                "The channel amount exceeds your opening limit of \(settings.limit) sats."])
+        }
         guard validKey(key), LightningAmounts.valid(sats), LightningAmounts.validFeeRate(feeRate) else { throw NodeFailure.invalidAmount }
         let receiveConstraints = try Self.openReceiveConstraints(
             minSats: minReceiveSats,
