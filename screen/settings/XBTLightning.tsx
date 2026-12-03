@@ -768,9 +768,13 @@ export default function XBTLightning({
           </ScrollView>
         </View>
       </View>
-      {tools && bridge.nodeName && <XBTLightningNodeName status={status} busy={busy} />}
-      {tools && bridge.network && bridge.watchtower && (
-        <XBTLightningNetwork status={status} busy={busy} run={run} report={setMessage} onTorChange={setTorActive} />
+      {tools && (
+        <View style={styles.nodeSettingsCards}>
+          {bridge.nodeName && <XBTLightningNodeName status={status} busy={busy} />}
+          {bridge.network && bridge.watchtower && (
+            <XBTLightningNetwork status={status} busy={busy} run={run} report={setMessage} onTorChange={setTorActive} />
+          )}
+        </View>
       )}
       {status === 'Running' && (
         <SettingsSection>
@@ -1635,9 +1639,11 @@ export default function XBTLightning({
   );
 }
 
+const nodeSettingsGap = 8;
 const styles = StyleSheet.create({
   paymentReceipt: { marginTop: 12 },
-  activityWrapper: { paddingHorizontal: 16, paddingVertical: 8 },
+  activityWrapper: { paddingHorizontal: 16, paddingVertical: nodeSettingsGap },
+  nodeSettingsCards: { gap: nodeSettingsGap },
   activityPanel: {
     borderWidth: 1,
     borderRadius: 12,
