@@ -165,8 +165,12 @@ jobs:
           retention-days: 1
 
   compile_kilojoin:
-    needs: certificate
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.app == 'kilojoin' }}
+    needs: [verify, certificate]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        inputs.app == 'kilojoin' && needs.certificate.result == 'success'))
     runs-on: macos-26
     timeout-minutes: 150
     outputs:
@@ -174,22 +178,27 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
-          persist-credentials: false
-          path: release
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
           repository: romanmodin/RedWallet
           ref: a560316736fbdf65e11d022b3a074938df388e33
           persist-credentials: false
-          path: fixture
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          path: .qa-tools
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /distribution/kilojoin/device-archive.patch
+            /distribution/kilobot/*.py
+            /distribution/kilowallet/manual_profiles.py
+            /distribution/kilowallet/recover_profile.py
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 24
       - uses: ruby/setup-ruby@d45b1a4e94b71acab930e56e79c6aa188764e7f9
         with:
           ruby-version: 3.4.10
-          working-directory: fixture
       - name: Confirm the draft still points to the approved fixture
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -197,20 +206,35 @@ jobs:
             .state == "open" and .draft and .head.repo.full_name == "romanmodin/RedWallet" and
             .head.sha == "a560316736fbdf65e11d022b3a074938df388e33"'
       - name: Archive the pinned standalone iPhone fixture without credentials
-        working-directory: fixture
         env:
           RCT_USE_RN_DEP: '1'
           RCT_NO_LAUNCH_PACKAGER: '1'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = a560316736fbdf65e11d022b3a074938df388e33
-          git apply ../release/distribution/kilojoin/device-archive.patch
+          # Hermes and ReactNativeDependencies include absolute paths in their podspec checksums.
+          git apply .qa-tools/distribution/kilojoin/device-archive.patch
           npm ci
           bundle config set --local path vendor/bundle
           bundle install --jobs 4 --retry 3
           bundle exec pod install --project-directory=ios --deployment
+          cmp ios/Podfile.lock ios/Pods/Manifest.lock
+          git diff --exit-code -- ios/Podfile.lock
           bundle exec ruby tests/native/kilojoin/device/build.rb "$RUNNER_TEMP/qa"
+      - name: Verify the unsigned fixture is ready for the signing job
+        working-directory: .qa-tools/distribution/kilobot
+        env:
+          QA_TARGET: kilojoin
+        run: |
+          python3 -B - "$RUNNER_TEMP/qa/KiloJoinQA.xcarchive" <<'PYCODE'
+          import sys
+          from pathlib import Path
+          from sign_archive import inspect_archive
+          app, _ = inspect_archive(Path(sys.argv[1]))
+          print(f"Verified standalone arm64 KiloJoin QA iPhone archive: {app.name}")
+          PYCODE
       - name: Encrypt the unsigned archive for this run
+        if: github.event_name == 'workflow_dispatch'
         id: wrap
         env:
           RECIPIENT_CERT: ${{ needs.certificate.outputs.archive_recipient }}
@@ -222,7 +246,8 @@ jobs:
           printf '%s' "$RECIPIENT_CERT" | openssl base64 -d -A > recipient.pem
           "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-cbc \
             -in archive.zip -outform DER -out "$RUNNER_TEMP/kilojoin-archive.cms" recipient.pem
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: kilojoin-encrypted-archive
           path: ${{ runner.temp }}/kilojoin-archive.cms

@@ -53,11 +53,7 @@ def read_plist(path):
     return plistlib.loads(path.read_bytes())
 
 
-def sign_archive():
-    if os.environ["TEAM_ID"] != TEAM:
-        raise ValueError("Unexpected publishing team")
-    root = Path(os.environ["RUNNER_TEMP"])
-    archive = root / (TARGET.archive + ".xcarchive")
+def inspect_archive(archive):
     app_path = "Applications/" + TARGET.executable + ".app"
     app = archive / "Products" / app_path
     if list(app.parent.iterdir()) != [app] or list(app.rglob("*.appex")) or list(app.rglob("*.app")):
@@ -72,11 +68,20 @@ def sign_archive():
     if props["ApplicationPath"] != app_path or props["CFBundleIdentifier"] != BUNDLE:
         raise ValueError("Incorrect archived application path or identity")
 
+    if TARGET == KILOJOIN and b"KilojoinDeviceResult" not in (app / "main.jsbundle").read_bytes():
+        raise ValueError("Missing standalone KiloJoin fixture entry point")
+    return app, metadata
+
+
+def sign_archive():
+    if os.environ["TEAM_ID"] != TEAM:
+        raise ValueError("Unexpected publishing team")
+    root = Path(os.environ["RUNNER_TEMP"])
+    archive = root / (TARGET.archive + ".xcarchive")
+    app, metadata = inspect_archive(archive)
     if TARGET == KILOJOIN:
         from internal_access import verify_group
         verify_group(get)
-        if b"KilojoinDeviceResult" not in (app / "main.jsbundle").read_bytes():
-            raise ValueError("Missing standalone KiloJoin fixture entry point")
     check_apple()
     prepare_profile(kilobot_qa=TARGET == KILOBOT, kilojoin_qa=TARGET == KILOJOIN)
     options = read_plist(Path(os.environ["APPLE_EXPORT_OPTIONS"]))
@@ -117,7 +122,7 @@ def sign_archive():
     authority = re.search(r"^Authority=(Apple Distribution:.+)$", signing_info, re.MULTILINE)
     if not authority or "TeamIdentifier=" + TEAM not in signing_info:
         raise ValueError("Expected the verified Apple Distribution identity")
-    props.update(SigningIdentity=authority[1], Team=TEAM)
+    metadata["ApplicationProperties"].update(SigningIdentity=authority[1], Team=TEAM)
     (archive / "Info.plist").write_bytes(plistlib.dumps(metadata))
     with open(os.environ["GITHUB_ENV"], "a") as output:
         print(f"QA_ARCHIVE={archive}", file=output)
