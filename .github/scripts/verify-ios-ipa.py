@@ -92,8 +92,10 @@ with tempfile.TemporaryDirectory(prefix="redwallet-ipa-") as temporary:
             assert info.get("CFBundleDisplayName") == "RedWallet", "Wrong app display name"
             assert entitlements.get("com.apple.security.application-groups") == ["group.com.romanmodin.redwallet"], "Wrong app group"
             assert entitlements.get("aps-environment") == "production", "Incorrect push entitlement for distribution"
-            if os.environ.get("REQUIRE_INTERNAL_KEYSTONE_IPA") == "1":
-                assert info.get("RedWalletKeystoneScope") == "internal-testing", "Expected internal Keystone iPhone build"
+            if "EXPECTED_KEYSTONE_SCOPE" in os.environ:
+                expected_scope = os.environ["EXPECTED_KEYSTONE_SCOPE"]
+                assert expected_scope in ("internal-testing", "standard"), "Invalid requested Keystone scope"
+                assert info.get("RedWalletKeystoneScope") == expected_scope, "Wrong signed Keystone scope"
             regtest = os.environ.get("VERIFY_LND_REGTEST_IPA") == "1"
             mainnet = os.environ.get("VERIFY_LND_MAINNET_IPA") == "1"
             assert not (regtest and mainnet), "Ambiguous Lightning network qualification"
@@ -112,6 +114,8 @@ with tempfile.TemporaryDirectory(prefix="redwallet-ipa-") as temporary:
     assert seen == expected_ids, "Missing required extension"
     digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
     result = {"ipaSha256": digest, "bundles": receipt, "signatureVerification": "passed", "sourceCommit": os.environ.get("GITHUB_SHA")}
+    if "EXPECTED_KEYSTONE_SCOPE" in os.environ:
+        result["keystoneScope"] = main_info["RedWalletKeystoneScope"]
     if os.environ.get("VERIFY_LND_MAINNET_IPA") == "1":
         result["lightningNetwork"] = "mainnet"
     elif os.environ.get("VERIFY_LND_REGTEST_IPA") == "1":

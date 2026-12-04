@@ -44,7 +44,8 @@ class UploadHandoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different run"):
             self.verify(signing="70")
         for field, wrong in (("ipaSha256", "e" * 64), ("sourceCommit", "e" * 40),
-                             ("orchestrationCommit", "f" * 40), ("bundles", []), ("lightningNetwork", "regtest")):
+                             ("orchestrationCommit", "f" * 40), ("bundles", []), ("lightningNetwork", "regtest"),
+                             ("keystoneScope", "internal-testing")):
             other = {**self.signed, field: wrong}
             with self.subTest(field=field), self.assertRaises(ValueError):
                 link(other, self.package, "71", "72", self.source, self.orchestration, 2, 1)

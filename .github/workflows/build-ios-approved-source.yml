@@ -2,6 +2,14 @@ name: Build approved iOS source
 'on':
   workflow_dispatch:
     inputs:
+      keystone_scope:
+        description: Signed app configuration (standard for public TestFlight)
+        required: true
+        type: choice
+        options:
+          - internal-testing
+          - standard
+        default: internal-testing
       source_run_id:
         description: Verified successful run of this workflow to upload without rebuilding
         required: false
@@ -24,7 +32,7 @@ env:
   FUNDED_IOS_RUN_ID: '46844809557'
   LND_IOS_RUN_ID: '46844691937'
   VERIFY_LND_MAINNET_IPA: '1'
-  REQUIRE_INTERNAL_KEYSTONE_IPA: '1'
+  EXPECTED_KEYSTONE_SCOPE: ${{ inputs.keystone_scope }}
   REQUIRE_XBT_TOR_SMOKE: '1'
   REQUIRE_XBT_TOR_FEE_UNIT: '1'
   REQUIRE_STANDARD_HARDWARE_IOS: '1'
@@ -189,7 +197,11 @@ jobs:
         TEAM_ID: ${{ secrets.TEAM_ID }}
         SKIP_APP_STORE_CONNECT_AUTH: '1'
       run: |-
-        bundle exec fastlane ios build_app_lane internal_keystone:true
+        case "$EXPECTED_KEYSTONE_SCOPE" in
+          internal-testing) bundle exec fastlane ios build_app_lane internal_keystone:true ;;
+          standard) bundle exec fastlane ios build_app_lane internal_keystone:false ;;
+          *) exit 1 ;;
+        esac
         ipa_path=$(cat ./ios/build/ipa_path.txt)
         test -f "$ipa_path"
         printf 'IPA_OUTPUT_PATH=%s\n' "$ipa_path" >> "$GITHUB_ENV"
@@ -241,7 +253,7 @@ jobs:
     needs: build
     runs-on: macos-26
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_to_testflight
-      && (inputs.source_run_id != '' || needs.build.result == 'success') }}
+      && (inputs.source_run_id != '' || (inputs.keystone_scope == 'internal-testing' && needs.build.result == 'success')) }}
     environment: ios-upload
     env:
       APPLE_ID: ${{ secrets.APPLE_ID }}
