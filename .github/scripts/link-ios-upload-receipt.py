@@ -70,6 +70,8 @@ def link_receipts(signed, package, signing_run, upload_run, source, orchestratio
                 "productionTreeSha256", "productionPathCount", "signatureVerification", "sourceMappingVerification"):
         if signed[key] != package[key]:
             raise ValueError(f"Signing and upload receipts disagree on {key}")
+    if signed.get("keystoneScope") != package.get("keystoneScope"):
+        raise ValueError("Signing and upload receipts disagree on the Keystone scope")
     if signed.get("lightningNetwork") != package.get("lightningNetwork"):
         raise ValueError("Signing and upload receipts disagree on the Lightning network")
     # Signing and upload verify the gates independently at different times.
