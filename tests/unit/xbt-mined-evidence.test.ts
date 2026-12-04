@@ -54,6 +54,13 @@ test('reads mixed-format headers across the fork with the packaged Electrum clie
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+test.each([1_983_702, 1_983_703])('rejects an unsupported mining height %i before disclosing the reward txid', async height => {
+  const point = { ...reward, height };
+  const read = jest.fn();
+  await expect(collectMinedXbtEvidence(point, point, height, read, active)).rejects.toThrow('evidence');
+  expect(read).not.toHaveBeenCalled();
+});
+
 test.each([
   { count: 0, hex: '' },
   { count: 1, hex: '00' },

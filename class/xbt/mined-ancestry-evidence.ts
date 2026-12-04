@@ -1,5 +1,6 @@
 import { XBT_MAINNET_CHECKPOINT_HEIGHT } from './electrum-checkpoint';
 import { xbtV2BlockHash } from './block-header-hash';
+import { SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT } from './separation-proof';
 
 type Read = (method: 'blockchain.block.headers' | 'blockchain.transaction.get_merkle', params: (number | string)[]) => Promise<unknown>;
 
@@ -22,6 +23,7 @@ export async function collectMinedXbtEvidence(
       p => typeof p.txid === 'string' && p.txid.length === 64 && /^[0-9a-f]+$/.test(p.txid) && Number.isSafeInteger(p.height),
     ) ||
     reward.height < XBT_MAINNET_CHECKPOINT_HEIGHT ||
+    reward.height >= SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT ||
     !Number.isSafeInteger(tipHeight) ||
     tipHeight > 0x7fffffff ||
     selected.height < reward.height ||
