@@ -78,6 +78,25 @@ class ExactTipTests(unittest.TestCase):
             self.assertEqual(reference.current_tip(), {'height': 980000, 'hash': block_hash})
         self.assertEqual(self.calls, [('getblockhash', (reference.FORK,)), ('getblockchaininfo', ()), ('getnetworkinfo', ())] * 2)
 
+    def test_height_lookup_tracks_replacement_and_refuses_mid_read_reorg(self):
+        height = 980000
+        hashes = iter(['a', 'a', 'b', 'b', 'b', 'c'])
+
+        def read(method, *args):
+            if method == 'getblockcount':
+                return str(height)
+            if method == 'getblockhash' and args == (height,):
+                return next(hashes) * 64
+            if method == 'getblockheader':
+                return args[0][0] * 328
+            self.fail(f'Unexpected RPC: {method}')
+
+        with patch.object(reference, 'rpc', side_effect=read):
+            for expected in ['a', 'b']:
+                self.assertEqual(reference.reference(height)['header'], expected * 328)
+            with self.assertRaises(ConnectionError):
+                reference.reference(height)
+
     def test_recent_tip_is_unavailable_after_reference_loses_its_peers(self):
         self.assertEqual(reference.current_tip()['height'], self.snapshot['blocks'])
         for network in ({'networkactive': False, 'connections': 1},

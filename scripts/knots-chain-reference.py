@@ -10,8 +10,6 @@ from urllib.parse import parse_qs, urlparse
 NODE = 'paulscode-knots-blake2b_app_1'
 FORK = 961640
 FORK_HASH = "0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18eeb"
-LOCK = threading.Lock()
-CACHE = {}
 SLOTS = threading.BoundedSemaphore(4)
 
 
@@ -21,27 +19,22 @@ def rpc(method, *args):
 
 
 def reference(height):
-    with LOCK:
-        cached = CACHE.get(height)
-        if cached and time.monotonic() - cached[0] < 30:
-            return cached[1]
-        tip = int(rpc('getblockcount'))
-        if height != FORK and not max(FORK, tip - 4096) <= height <= tip:
-            raise ValueError('Out of range')
-        block_hash = rpc('getblockhash', height)
-        header = rpc('getblockheader', block_hash, 'false')
-        if not re.fullmatch('[0-9a-fA-F]{328}', header):
-            raise ValueError('Invalid XBT header')
-        result = {'height': tip, 'comparisonHeight': height, 'header': header}
-        if len(CACHE) > 256:
-            CACHE.clear()
-        CACHE[height] = (time.monotonic(), result)
-        return result
+    tip = int(rpc('getblockcount'))
+    if height != FORK and not max(FORK, tip - 4096) <= height <= tip:
+        raise ValueError('Out of range')
+    block_hash = rpc('getblockhash', height)
+    header = rpc('getblockheader', block_hash, 'false')
+    if not re.fullmatch('[0-9a-fA-F]{328}', header):
+        raise ValueError('Invalid XBT header')
+    if rpc('getblockhash', height) != block_hash:
+        raise ConnectionError('Active XBT block changed during header lookup')
+    return {'height': tip, 'comparisonHeight': height, 'header': header}
+
 
 
 def current_tip():
     # The operator and transport must be trusted independently of the proof source.
-    # Read height and hash together. Historical header cache entries can survive a reorg.
+    # Read height and hash together. A height alone cannot identify a block after a reorg.
     if rpc('getblockhash', FORK) != FORK_HASH:
         raise ValueError('Wrong XBT chain')
     info = json.loads(rpc('getblockchaininfo'))
