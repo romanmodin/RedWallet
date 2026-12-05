@@ -114,14 +114,14 @@ describe('XBT display quotes', () => {
     expect(restored).toEqual(quote);
     expect(toSendUsdcQuote('XBT', restored, NOW)).toMatchObject({
       source: 'nonkyc',
-      pair: 'BTCB2_USDT',
+      pair: 'XBT_USDT',
       currency: 'USDT',
       pricePerCoin: '216.6',
       updatedAt: NOW - 60000,
     });
   });
 
-  it.each([undefined, 'BTCB2_USDC'])('clears a cached NonKYC quote with market %s', async pair => {
+  it.each([undefined, 'XBT_USDC'])('clears a cached NonKYC quote with market %s', async pair => {
     const quote = createExchangeQuote('nonkyc', '216.6', NOW, NOW);
     mockStore.set(XBT_PRICE_STORAGE_KEY, JSON.stringify({ ...quote, pair }));
     expect(await loadXbtPriceQuote()).toBeNull();

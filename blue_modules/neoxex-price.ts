@@ -1,7 +1,7 @@
 import { createNeoxexBtcUsdcPriceQuote, BtcUsdcPriceQuote, BTC_USDC_PAIR } from './btc-usdc-price';
 import { createExchangeQuote, XbtPriceQuote } from './xbt-price';
 
-export const NONKYC_PRICE_ENDPOINT = 'https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT';
+export const NONKYC_PRICE_ENDPOINT = 'https://api.nonkyc.io/api/v2/market/getbysymbol/XBT_USDT';
 export const NEOXEX_BTC_PRICE_ENDPOINT = 'https://neoxa.exchange/api/exchange/trades/BTC_USDC?limit=1';
 
 type Market<T> = {
@@ -11,7 +11,7 @@ type Market<T> = {
   createQuote: (price: string, tradeTime: number, fetchedAt: number) => T;
 };
 const XBT_MARKET: Market<XbtPriceQuote> = {
-  pair: 'BTCB2/USDT',
+  pair: 'XBT/USDT',
   endpoint: NONKYC_PRICE_ENDPOINT,
   label: 'XBT',
   createQuote: (price, time, fetchedAt) => createExchangeQuote('nonkyc', price, time, fetchedAt),
@@ -87,7 +87,7 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
     if (
       !isRecord(data) ||
       data.symbol !== market.pair ||
-      data.primaryTicker !== 'BTCB2' ||
+      data.primaryTicker !== 'XBT' ||
       data.primaryAsset !== '6a9ac7b05eba1fc0c907c964' ||
       data.secondaryAsset !== '64367cb8fff6d79a1a316869' ||
       data.isActive !== true ||

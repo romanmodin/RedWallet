@@ -7,7 +7,7 @@ export type SendAsset = 'BTC' | 'XBT';
 export interface SendUsdcQuote {
   asset: SendAsset;
   source: 'neoxex' | 'nonkyc';
-  pair: 'BTC_USDC' | 'BTCB2_USDT';
+  pair: 'BTC_USDC' | 'XBT_USDT';
   currency: 'USDC' | 'USDT';
   pricePerCoin: string;
   updatedAt: number;
@@ -26,7 +26,7 @@ export function validateSendUsdcQuote(quote: SendUsdcQuote, asset: SendAsset, no
     !quote ||
     quote.asset !== asset ||
     quote.source !== (asset === 'BTC' ? 'neoxex' : 'nonkyc') ||
-    quote.pair !== (asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDT') ||
+    quote.pair !== (asset === 'BTC' ? 'BTC_USDC' : 'XBT_USDT') ||
     quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')
   )
     throw new Error(`A ${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} quote is required.`);
@@ -57,11 +57,11 @@ export function toSendUsdcQuote(asset: SendAsset, quote: BtcUsdcPriceQuote | Xbt
     throw new Error(`${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} price is unavailable.`);
   }
   const btc = 'pricePerBtc' in quote;
-  if ((asset === 'BTC') !== btc || quote.pair !== (btc ? 'BTC_USDC' : 'BTCB2_USDT')) throw new Error('Wrong exchange market.');
+  if ((asset === 'BTC') !== btc || quote.pair !== (btc ? 'BTC_USDC' : 'XBT_USDT')) throw new Error('Wrong exchange market.');
   const result: SendUsdcQuote = {
     asset,
     source: asset === 'BTC' ? 'neoxex' : 'nonkyc',
-    pair: asset === 'BTC' ? 'BTC_USDC' : 'BTCB2_USDT',
+    pair: asset === 'BTC' ? 'BTC_USDC' : 'XBT_USDT',
     currency: asset === 'BTC' ? 'USDC' : 'USDT',
     pricePerCoin: btc ? quote.pricePerBtc : quote.pricePerXbt,
     updatedAt: quote.updatedAt,

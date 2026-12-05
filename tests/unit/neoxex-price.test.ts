@@ -4,8 +4,8 @@ jest.mock('../../blue_modules/currency', () => ({ GROUP_IO_BLUEWALLET: 'group.co
 
 const NOW = Date.parse('2026-09-28T18:32:19.000Z');
 const TRADE = {
-  symbol: 'BTCB2/USDT',
-  primaryTicker: 'BTCB2',
+  symbol: 'XBT/USDT',
+  primaryTicker: 'XBT',
   primaryAsset: '6a9ac7b05eba1fc0c907c964',
   secondaryAsset: '64367cb8fff6d79a1a316869',
   isActive: true,
@@ -41,7 +41,7 @@ describe('NonKYC XBT display quote', () => {
     fetchMock.mockResolvedValue(response());
     await expect(fetchNonkycPrice()).resolves.toEqual({
       source: 'nonkyc',
-      pair: 'BTCB2_USDT',
+      pair: 'XBT_USDT',
       pricePerXbt: '342.83',
       currency: 'USDT',
       updatedAt: TRADE.lastTradeAt,
@@ -55,7 +55,7 @@ describe('NonKYC XBT display quote', () => {
       redirect: 'error',
       signal: expect.any(AbortSignal),
     });
-    expect(NONKYC_PRICE_ENDPOINT).toBe('https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT');
+    expect(NONKYC_PRICE_ENDPOINT).toBe('https://api.nonkyc.io/api/v2/market/getbysymbol/XBT_USDT');
   });
 
   it('keeps an old trade old so a successful refresh cannot relabel it as fresh', async () => {
@@ -73,8 +73,9 @@ describe('NonKYC XBT display quote', () => {
   });
 
   it.each([
+    ['retired market', { ...TRADE, symbol: 'BTCB2/USDT', primaryTicker: 'BTCB2' }],
     ['wrong market', { ...TRADE, symbol: 'BTC/USDT' }],
-    ['wrong quote', { ...TRADE, symbol: 'BTCB2/USDC' }],
+    ['wrong quote', { ...TRADE, symbol: 'XBT/USDC' }],
     ['wrong asset', { ...TRADE, primaryTicker: 'BTC' }],
     ['wrong base ID', { ...TRADE, primaryAsset: TRADE.secondaryAsset }],
     ['wrong quote ID', { ...TRADE, secondaryAsset: TRADE.primaryAsset }],

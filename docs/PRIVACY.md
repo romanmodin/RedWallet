@@ -14,7 +14,7 @@ To obtain balances and history and broadcast transactions, the app connects to t
 
 The chain-status indicator requests public block heights and headers from mempool.guide and, if configured, your HTTPS Knots reference. It does not send wallet addresses, wallet balances or recovery information to these references. Requests expose normal network metadata, such as your IP address and request time, to the service.
 
-If you enable automatic XBT prices, RedWallet requests the public BTCB2/USDT quote from api.nonkyc.io. This also applies after upgrading with a saved NeoxEX exchange quote. The next refresh uses NonKYC. Selecting a manual price or clearing the saved quote stops automatic XBT price requests.
+If you enable automatic XBT prices, RedWallet requests the public XBT/USDT quote from api.nonkyc.io. This also applies after upgrading with a saved NeoxEX exchange quote. The next refresh uses NonKYC. Selecting a manual price or clearing the saved quote stops automatic XBT price requests.
 
 When a SHA-256 wallet is present, RedWallet requests the separate public BTC/USDC quote from neoxa.exchange on launch, on return to the foreground, and when you refresh the wallet list. You can also request a fresh quote in Send. Each exchange receives its market identifier and can see the request time and your IP address. Quote requests contain no wallet addresses, balances, recovery information or transaction details.
 

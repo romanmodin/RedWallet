@@ -11,7 +11,7 @@ const btc = {
 };
 const xbt = {
   source: 'nonkyc' as const,
-  pair: 'BTCB2_USDT' as const,
+  pair: 'XBT_USDT' as const,
   currency: 'USDT',
   pricePerXbt: '275',
   updatedAt: now,
@@ -45,7 +45,7 @@ test('reject stale, future, missing timestamps and invalid prices', () => {
     { fetchedAt: now + 60001 },
     { updatedAt: 0 },
     { fetchedAt: NaN },
-    { pair: 'BTCB2_USDC' },
+    { pair: 'XBT_USDC' },
     { pricePerCoin: '0' },
     { pricePerCoin: '1e3' },
     { pricePerCoin: '1000000000001' },

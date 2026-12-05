@@ -82,7 +82,7 @@ beforeEach(() => {
   };
   mockXbt = {
     source: 'nonkyc',
-    pair: 'BTCB2_USDT',
+    pair: 'XBT_USDT',
     currency: 'USDT',
     pricePerXbt: '275',
     updatedAt: NOW,
