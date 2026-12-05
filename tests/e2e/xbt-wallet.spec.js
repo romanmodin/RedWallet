@@ -238,8 +238,10 @@ describe('RedWallet XBT-only release UI', () => {
       .whileElement(by.id('XbtPriceScreen'))
       .scroll(250, 'down');
     await element(by.id('XbtQuoteCurrencyInput')).replaceText('USDC');
-    await element(by.id('XbtQuoteCurrencyInput')).tapReturnKey();
-    await waitForKeyboardToClose();
+    // Android's replaceText sets the value without opening the keyboard.
+    if (device.getPlatform() === 'ios') {
+      await element(by.id('XbtQuoteCurrencyInput')).tapReturnKey();
+    }
     const screen = element(by.id('XbtPriceScreen'));
     await screen.scrollTo('bottom');
     await waitForId('SaveXbtPrice');
