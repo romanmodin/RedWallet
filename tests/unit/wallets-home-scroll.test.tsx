@@ -23,7 +23,7 @@ jest.mock('../../hooks/context/useSettings', () => ({
     isElectrumDisabled: mockElectrumDisabled,
     xbtPriceQuote: mockXbtSource ? { source: mockXbtSource } : null,
     refreshNeoxexBtcPriceQuote: mockBtcPriceRefresh,
-    refreshNeoxexXbtPriceQuote: mockXbtPriceRefresh,
+    refreshNonkycXbtPriceQuote: mockXbtPriceRefresh,
   }),
 }));
 jest.mock('../../hooks/useMenuElements', () => ({ __esModule: true, default: () => mockMenu }));

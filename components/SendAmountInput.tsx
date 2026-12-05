@@ -7,7 +7,7 @@ import XbtFiatEstimate from './XbtFiatEstimate';
 import { useSettings } from '../hooks/context/useSettings';
 import { useXbtPriceClock } from '../hooks/useXbtPriceClock';
 import { BitcoinUnit } from '../models/bitcoinUnits';
-import { fetchNeoxexBtcPrice, fetchNeoxexPrice } from '../blue_modules/neoxex-price';
+import { fetchNeoxexBtcPrice, fetchNonkycPrice } from '../blue_modules/neoxex-price';
 import { SendUsdcQuote, UsdcSendEntry, sendSatsToUsdc, toSendUsdcQuote, usdcToSendSats } from '../blue_modules/send-usdc';
 import { useTheme } from './themes';
 
@@ -20,6 +20,7 @@ type Props = React.ComponentProps<typeof AmountInput> & {
 export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, usdcEntry, ...props }: Props) {
   const { btcUsdcPriceQuote, xbtPriceQuote } = useSettings();
   const { colors } = useTheme();
+  const currency = props.assetTicker === 'BTC' ? 'USDC' : 'USDT';
   const asset = props.assetTicker === 'BTC' ? 'BTC' : 'XBT';
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
@@ -75,13 +76,13 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
     setRefreshing(true);
     onQuoteRefreshChange(true);
     try {
-      const fresh = asset === 'BTC' ? await fetchNeoxexBtcPrice() : await fetchNeoxexPrice();
+      const fresh = asset === 'BTC' ? await fetchNeoxexBtcPrice() : await fetchNonkycPrice();
       if (!mounted.current || id !== request.current || latest.current.blocked) return;
       if (latest.current.amount !== start.amount || latest.current.unit !== start.unit || latest.current.entry !== start.entry) return;
       const quote = toSendUsdcQuote(asset, fresh);
       applyEntry(start.entry?.text ?? sendSatsToUsdc(startingSats.toFixed(), quote, asset), quote);
     } catch (error) {
-      if (mounted.current && id === request.current) Alert.alert('USDC entry unavailable', (error as Error).message);
+      if (mounted.current && id === request.current) Alert.alert(`${currency} entry unavailable`, (error as Error).message);
     } finally {
       if (id === request.current) inFlight.current = false;
       if (mounted.current && id === request.current) {
@@ -95,7 +96,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
       const quote = toSendUsdcQuote(asset, asset === 'BTC' ? btcUsdcPriceQuote : xbtPriceQuote);
       applyEntry(sendSatsToUsdc(sats.toFixed(), quote, asset), quote);
     } catch (error) {
-      Alert.alert('USDC entry unavailable', (error as Error).message, [
+      Alert.alert(`${currency} entry unavailable`, (error as Error).message, [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Refresh quote',
@@ -127,7 +128,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
             <View style={styles.amount}>
               <TextInput
                 testID="SendUsdcInput"
-                accessibilityLabel="Send amount in USDC"
+                accessibilityLabel={`Send amount in ${currency}`}
                 keyboardType="decimal-pad"
                 inputAccessoryViewID={props.inputAccessoryViewID}
                 placeholder="0"
@@ -137,13 +138,13 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
                 style={[styles.input, usdcEntry.text.length > 10 && styles.smallInput, { color: colors.alternativeTextColor2 }]}
                 onChangeText={text => applyEntry(text.trim().replace(',', '.'), usdcEntry.quote)}
               />
-              <Text style={[styles.unit, { color: colors.alternativeTextColor2 }]}>USDC</Text>
+              <Text style={[styles.unit, { color: colors.alternativeTextColor2 }]}>{currency}</Text>
             </View>
             <TouchableOpacity
               testID="changeAmountUnitButton"
               disabled={disabled}
               accessibilityRole="button"
-              accessibilityLabel={`Change USDC to ${asset}`}
+              accessibilityLabel={`Change ${currency} to ${asset}`}
               onPress={rotate}
               style={styles.rail}
             >
@@ -154,7 +155,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
             {conversionError || `≈ ${sats.div(100000000).toFixed()} ${asset} · ${sats.toFormat(0)} sats`}
           </Text>
           <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>
-            {`NeoxEX · 1 ${asset} ≈ ${new BigNumber(usdcEntry.quote.pricePerCoin).toFormat()} USDC`}
+            {`${asset === 'BTC' ? 'NeoxEX' : 'NonKYC'} · 1 ${asset} ≈ ${new BigNumber(usdcEntry.quote.pricePerCoin).toFormat()} ${currency}`}
           </Text>
           <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>
             {`Last trade ${new Date(usdcEntry.quote.updatedAt).toLocaleString()} · Network fee extra`}
