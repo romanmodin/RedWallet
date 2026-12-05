@@ -34,6 +34,8 @@ class ExactTipTests(unittest.TestCase):
             return json.dumps(self.snapshot)
         if method == 'getnetworkinfo' and not args:
             return json.dumps(self.network)
+        if method == 'getbestblockhash' and not args:
+            return self.snapshot['bestblockhash']
         self.fail(f'Unexpected RPC: {method}')
 
     def test_tip_http_reads_fresh_snapshot_and_binds_each_challenge(self):
@@ -76,7 +78,19 @@ class ExactTipTests(unittest.TestCase):
         for block_hash in ['a' * 64, 'b' * 64]:
             self.snapshot['bestblockhash'] = block_hash
             self.assertEqual(reference.current_tip(), {'height': 980000, 'hash': block_hash})
-        self.assertEqual(self.calls, [('getblockhash', (reference.FORK,)), ('getblockchaininfo', ()), ('getnetworkinfo', ())] * 2)
+        self.assertEqual(self.calls, [('getblockhash', (reference.FORK,)), ('getblockchaininfo', ()), ('getnetworkinfo', ()),
+                                      ('getbestblockhash', ())] * 2)
+
+    def test_tip_replaced_during_peer_check_is_withheld(self):
+        def replace_tip(method, *args):
+            if method == 'getnetworkinfo':
+                self.snapshot['bestblockhash'] = 'b' * 64
+            return self.read(method, *args)
+
+        with patch.object(reference, 'rpc', side_effect=replace_tip):
+            with self.assertRaises(ConnectionError):
+                reference.current_tip()
+        self.assertEqual(reference.current_tip(), {'height': 980000, 'hash': 'b' * 64})
 
     def test_height_lookup_tracks_replacement_and_refuses_mid_read_reorg(self):
         height = 980000
