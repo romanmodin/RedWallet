@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { fetchNeoxexPrice } from '../blue_modules/neoxex-price';
+import { fetchNonkycPrice } from '../blue_modules/neoxex-price';
 import {
   XbtPriceQuote,
   createManualXbtPriceQuote,
@@ -40,11 +40,11 @@ export function useXbtDisplayPrice() {
     [applyQuote],
   );
 
-  const refreshNeoxexXbtPriceQuote = useCallback((): Promise<void> => {
+  const refreshNonkycXbtPriceQuote = useCallback((): Promise<void> => {
     if (pending.current?.revision === revision.current) return pending.current.promise;
     const current = ++revision.current;
     const promise = (async () => {
-      const quote = await fetchNeoxexPrice();
+      const quote = await fetchNonkycPrice();
       if (!mounted.current || current !== revision.current) return;
       await saveXbtPriceQuote(quote);
       if (mounted.current && current === revision.current) applyQuote(quote);
@@ -75,9 +75,9 @@ export function useXbtDisplayPrice() {
     let active = true;
     let appState = AppState.currentState;
     const refreshAutomatically = () => {
-      if (ready && quoteRef.current?.source === 'neoxex') {
+      if (ready && (quoteRef.current?.source === 'neoxex' || quoteRef.current?.source === 'nonkyc')) {
         // Offline/exchange failures retain the last valid quote and its trade time.
-        refreshNeoxexXbtPriceQuote().catch(() => {});
+        refreshNonkycXbtPriceQuote().catch(() => {});
       }
     };
     const initialRevision = revision.current;
@@ -98,7 +98,7 @@ export function useXbtDisplayPrice() {
       ++lifecycleRevision.current;
       subscription.remove();
     };
-  }, [applyQuote, refreshNeoxexXbtPriceQuote]);
+  }, [applyQuote, refreshNonkycXbtPriceQuote]);
 
-  return { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNeoxexXbtPriceQuote };
+  return { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNonkycXbtPriceQuote };
 }

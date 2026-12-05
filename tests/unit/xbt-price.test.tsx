@@ -6,6 +6,7 @@ import DefaultPreference from 'react-native-default-preference';
 import {
   clearSavedXbtPriceQuote,
   createManualXbtPriceQuote,
+  createExchangeQuote,
   createNeoxexXbtPriceQuote,
   estimateXbtQuoteAmount,
   formatXbtQuoteEstimate,
@@ -14,6 +15,7 @@ import {
   XBT_PRICE_STORAGE_KEY,
   XbtPriceQuote,
 } from '../../blue_modules/xbt-price';
+import { toSendUsdcQuote } from '../../blue_modules/send-usdc';
 import { EXCHANGE_RATES_STORAGE_KEY, GROUP_IO_BLUEWALLET } from '../../blue_modules/currency';
 import XbtFiatEstimate from '../../components/XbtFiatEstimate';
 import { fetch } from '../../util/fetch';
@@ -103,6 +105,37 @@ describe('XBT display quotes', () => {
     expect(await loadXbtPriceQuote()).toBeNull();
     expect(mockStore.has(EXCHANGE_RATES_STORAGE_KEY)).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('restores a NonKYC quote with its market and trade time for XBT Send', async () => {
+    const quote = createExchangeQuote('nonkyc', '216.6', NOW - 60000, NOW);
+    await saveXbtPriceQuote(quote);
+    const restored = await loadXbtPriceQuote();
+    expect(restored).toEqual(quote);
+    expect(toSendUsdcQuote('XBT', restored, NOW)).toMatchObject({
+      source: 'nonkyc',
+      pair: 'XBT_USDT',
+      currency: 'USDT',
+      pricePerCoin: '216.6',
+      updatedAt: NOW - 60000,
+    });
+  });
+
+  it.each([undefined, 'XBT_USDC'])('clears a cached NonKYC quote with market %s', async pair => {
+    const quote = createExchangeQuote('nonkyc', '216.6', NOW, NOW);
+    mockStore.set(XBT_PRICE_STORAGE_KEY, JSON.stringify({ ...quote, pair }));
+    expect(await loadXbtPriceQuote()).toBeNull();
+    expect(mockStore.has(XBT_PRICE_STORAGE_KEY)).toBe(false);
+  });
+
+  it('displays a restored legacy quote with its original currency and excludes it from XBT Send', async () => {
+    const legacy = createNeoxexXbtPriceQuote('123.45', NOW);
+    mockStore.set(XBT_PRICE_STORAGE_KEY, JSON.stringify(legacy));
+    mockQuote = await loadXbtPriceQuote();
+    const view = render(<XbtFiatEstimate satoshis={100000000} />);
+    expect(view.getByText('≈ 123.45 USDC')).toBeTruthy();
+    expect(view.getByText(/NeoxEX · last trade/)).toBeTruthy();
+    expect(() => toSendUsdcQuote('XBT', mockQuote, NOW)).toThrow(/NonKYC XBT\/USDT/);
   });
 
   it('rejects wrong sources, mislabelled exchange currency and corrupt stored values', async () => {
