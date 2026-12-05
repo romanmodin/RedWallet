@@ -9,8 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 NODE = 'paulscode-knots-blake2b_app_1'
 FORK = 961640
-LOCK = threading.Lock()
-CACHE = {}
+FORK_HASH = "0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18eeb"
 SLOTS = threading.BoundedSemaphore(4)
 
 
@@ -20,22 +19,43 @@ def rpc(method, *args):
 
 
 def reference(height):
-    with LOCK:
-        cached = CACHE.get(height)
-        if cached and time.monotonic() - cached[0] < 30:
-            return cached[1]
-        tip = int(rpc('getblockcount'))
-        if height != FORK and not max(FORK, tip - 4096) <= height <= tip:
-            raise ValueError('Out of range')
-        block_hash = rpc('getblockhash', height)
-        header = rpc('getblockheader', block_hash, 'false')
-        if not re.fullmatch('[0-9a-fA-F]{328}', header):
-            raise ValueError('Invalid XBT header')
-        result = {'height': tip, 'comparisonHeight': height, 'header': header}
-        if len(CACHE) > 256:
-            CACHE.clear()
-        CACHE[height] = (time.monotonic(), result)
-        return result
+    tip = int(rpc('getblockcount'))
+    if height != FORK and not max(FORK, tip - 4096) <= height <= tip:
+        raise ValueError('Out of range')
+    block_hash = rpc('getblockhash', height)
+    header = rpc('getblockheader', block_hash, 'false')
+    if not re.fullmatch('[0-9a-fA-F]{328}', header):
+        raise ValueError('Invalid XBT header')
+    if rpc('getblockhash', height) != block_hash:
+        raise ConnectionError('Active XBT block changed during header lookup')
+    return {'height': tip, 'comparisonHeight': height, 'header': header}
+
+
+
+def current_tip():
+    # The operator and transport must be trusted independently of the proof source.
+    # Read height and hash together. A height alone cannot identify a block after a reorg.
+    if rpc('getblockhash', FORK) != FORK_HASH:
+        raise ValueError('Wrong XBT chain')
+    info = json.loads(rpc('getblockchaininfo'))
+    height = info.get('blocks')
+    block_hash = info.get('bestblockhash')
+    tip_time = info.get('time')
+    now = time.time()
+    if (info.get('chain') != 'main' or info.get('initialblockdownload') is not False
+            or type(height) is not int or not FORK <= height <= 0x7fffffff
+            or type(info.get('headers')) is not int or height != info['headers']
+            or type(tip_time) is not int or not now - 10800 <= tip_time <= now + 7200
+            or not isinstance(block_hash, str) or not re.fullmatch('[a-f0-9]{64}', block_hash)):
+        raise ValueError('Current XBT tip unavailable')
+    # A disconnected node can retain a recent tip and report matching block and header heights.
+    network = json.loads(rpc('getnetworkinfo'))
+    connections = network.get('connections')
+    if network.get('networkactive') is not True or type(connections) is not int or connections < 1:
+        raise ConnectionError('XBT reference is disconnected')
+    if rpc('getbestblockhash') != block_hash:
+        raise ConnectionError('Active XBT tip changed during reference lookup')
+    return {'height': height, 'hash': block_hash}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -46,11 +66,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query, keep_blank_values=True)
-        if parsed.path not in ['/', '/chain-reference'] or set(query) != {'height'} or len(query['height']) != 1:
-            self.send_error(400)
-            return
-        value = query['height'][0]
-        if not re.fullmatch('[0-9]{1,9}', value):
+        challenges = query.get('challenge', [])
+        challenged_tip = (set(query) == {'tip', 'challenge'} and query['tip'] == ['1']
+                          and len(challenges) == 1 and re.fullmatch('[0-9a-f]{32}', challenges[0]))
+        tip_requested = query == {'tip': ['1']} or challenged_tip
+        heights = query.get('height', [])
+        height_requested = (set(query) == {'height'} and len(heights) == 1
+                            and re.fullmatch('[0-9]{1,9}', heights[0]))
+        if parsed.path not in ['/', '/chain-reference'] or not (tip_requested or height_requested):
             self.send_error(400)
             return
         if not SLOTS.acquire(blocking=False):
@@ -58,7 +81,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             try:
-                body = json.dumps(reference(int(value))).encode()
+                result = current_tip() if tip_requested else reference(int(heights[0]))
+                if challenged_tip:
+                    result['challenge'] = challenges[0]
+                body = json.dumps(result).encode()
             except ValueError:
                 self.send_error(400)
                 return
