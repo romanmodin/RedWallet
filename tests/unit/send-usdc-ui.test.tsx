@@ -4,7 +4,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import SendAmountInput from '../../components/SendAmountInput';
 import { BitcoinUnit } from '../../models/bitcoinUnits';
 import { SendAsset, UsdcSendEntry, validateUsdcSendRecipient } from '../../blue_modules/send-usdc';
-import { fetchNeoxexBtcPrice, fetchNeoxexPrice } from '../../blue_modules/neoxex-price';
+import { fetchNeoxexBtcPrice, fetchNonkycPrice } from '../../blue_modules/neoxex-price';
 
 const NOW = 1800000000000;
 let mockBtc: any;
@@ -21,7 +21,7 @@ jest.mock('../../hooks/context/useSettings', () => ({
 }));
 jest.mock('../../blue_modules/neoxex-price', () => ({
   fetchNeoxexBtcPrice: jest.fn(),
-  fetchNeoxexPrice: jest.fn(),
+  fetchNonkycPrice: jest.fn(),
 }));
 jest.mock('../../components/themes', () => {
   const actual = jest.requireActual('../../components/themes');
@@ -81,14 +81,15 @@ beforeEach(() => {
     fetchedAt: NOW,
   };
   mockXbt = {
-    source: 'neoxex',
-    currency: 'USDC',
+    source: 'nonkyc',
+    pair: 'XBT_USDT',
+    currency: 'USDT',
     pricePerXbt: '275',
     updatedAt: NOW,
     fetchedAt: NOW,
   };
   jest.mocked(fetchNeoxexBtcPrice).mockReset();
-  jest.mocked(fetchNeoxexPrice).mockReset();
+  jest.mocked(fetchNonkycPrice).mockReset();
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -100,7 +101,7 @@ test.each<SendAsset>(['BTC', 'XBT'])('%s rotates coins → sats → USDC → coi
   fireEvent.press(view.getByTestId('changeAmountUnitButton'));
   expect(view.getByTestId('SendUsdcInput').props.value).toBe(asset === 'BTC' ? '7330' : '27.5');
   expect(() => validateUsdcSendRecipient(current, asset, NOW)).not.toThrow();
-  fireEvent.press(view.getByLabelText(`Change USDC to ${asset}`));
+  fireEvent.press(view.getByLabelText(`Change ${asset === 'BTC' ? 'USDC' : 'USDT'} to ${asset}`));
   expect(current.amount).toBe('0.1');
   expect(current.unit).toBe(BitcoinUnit.BTC);
   expect(current.usdcEntry).toBeUndefined();
@@ -146,7 +147,7 @@ test('explicit refresh uses the current rate and review is blocked until it fini
   expect(current.amountSats).toBe(2000);
   expect(current.usdcRefreshing).toBe(false);
   expect(() => validateUsdcSendRecipient(current, 'BTC', NOW)).not.toThrow();
-  expect(fetchNeoxexPrice).not.toHaveBeenCalled();
+  expect(fetchNonkycPrice).not.toHaveBeenCalled();
 });
 test('stale quote and manual XBT quote cannot enter USDC without refreshing', () => {
   mockXbt = { ...mockXbt, source: 'manual' };
@@ -155,14 +156,14 @@ test('stale quote and manual XBT quote cannot enter USDC without refreshing', ()
   fireEvent.press(view.getByTestId('changeAmountUnitButton'));
   expect(view.queryByTestId('SendUsdcInput')).toBeNull();
   expect(current.amountSats).toBe(10000000);
-  expect(Alert.alert).toHaveBeenCalledWith('USDC entry unavailable', expect.any(String), expect.any(Array));
-  mockXbt = { ...mockXbt, source: 'neoxex', updatedAt: NOW - 900000 };
+  expect(Alert.alert).toHaveBeenCalledWith('USDT entry unavailable', expect.any(String), expect.any(Array));
+  mockXbt = { ...mockXbt, source: 'nonkyc', updatedAt: NOW - 900000 };
   view.rerender(<Harness asset="XBT" />);
   fireEvent.press(view.getByTestId('changeAmountUnitButton'));
   expect(view.queryByTestId('SendUsdcInput')).toBeNull();
 });
 test('failed refresh preserves the reviewed amount and clears the busy state', async () => {
-  jest.mocked(fetchNeoxexPrice).mockRejectedValue(new Error('Price unavailable'));
+  jest.mocked(fetchNonkycPrice).mockRejectedValue(new Error('Price unavailable'));
   const view = render(<Harness asset="XBT" />);
   fireEvent.press(view.getByTestId('changeAmountUnitButton'));
   fireEvent.press(view.getByTestId('changeAmountUnitButton'));
