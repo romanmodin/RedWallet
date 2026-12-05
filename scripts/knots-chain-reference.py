@@ -53,6 +53,8 @@ def current_tip():
     connections = network.get('connections')
     if network.get('networkactive') is not True or type(connections) is not int or connections < 1:
         raise ConnectionError('XBT reference is disconnected')
+    if rpc('getbestblockhash') != block_hash:
+        raise ConnectionError('Active XBT tip changed during reference lookup')
     return {'height': height, 'hash': block_hash}
 
 
