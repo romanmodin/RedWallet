@@ -1,3 +1,4 @@
+import { UnknownBroadcastOutcome } from '../../class/btc/broadcast-error';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { RouteProp, StackActions, useIsFocused, useRoute } from '@react-navigation/native';
 import * as bitcoin from 'bitcoinjs-lib';
@@ -13,6 +14,7 @@ import { DynamicQRCode } from '../../components/DynamicQRCode';
 import SaveFileButton from '../../components/SaveFileButton';
 import { SecondButton } from '../../components/SecondButton';
 import { useTheme } from '../../components/themes';
+import { authorizeInForeground } from '../../blue_modules/foreground-authorization';
 import { useBiometrics, unlockWithBiometrics } from '../../hooks/useBiometrics';
 import loc from '../../loc';
 import { useStorage } from '../../hooks/context/useStorage';
@@ -39,6 +41,7 @@ const PsbtWithHardwareWallet = () => {
   const routeParamsPSBT = useRef(route.params.psbt);
   const routeParamsTXHex = route.params.txhex;
   const { colors } = useTheme();
+  const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [txHex, setTxHex] = useState<string | undefined>(route.params.txhex);
   const openScannerButton = useRef<View | null>(null);
@@ -145,11 +148,15 @@ const PsbtWithHardwareWallet = () => {
       : undefined;
 
   const broadcast = async () => {
+    if (unknownOutcome) return;
     setIsLoading(true);
     const isBiometricsEnabled = await isBiometricUseCapableAndEnabled();
 
     if (isBiometricsEnabled) {
-      if (!(await unlockWithBiometrics())) {
+      const approved = isBtcWallet(wallet)
+        ? await authorizeInForeground(unlockWithBiometrics, () => navigation.isFocused())
+        : await unlockWithBiometrics();
+      if (!approved) {
         setIsLoading(false);
         return;
       }
@@ -186,7 +193,7 @@ const PsbtWithHardwareWallet = () => {
         return;
       }
       if (wallet instanceof BtcWatchOnlyWallet) wallet.acceptSignedTransaction(txHex, reviewed);
-      if (!(await walletElectrum(wallet).ensureConnected())) {
+      if (!isBtcWallet(wallet) && !(await walletElectrum(wallet).ensureConnected())) {
         throw new Error(loc.errors.network);
       }
 
@@ -201,11 +208,15 @@ const PsbtWithHardwareWallet = () => {
         setIsLoading(false);
         const txDecoded = bitcoin.Transaction.fromHex(txHex);
         const txid = txDecoded.getId();
-        majorTomToGroundControl([], [], [txid]);
+        if (!isBtcWallet(wallet)) majorTomToGroundControl([], [], [txid]);
         if (memo) {
           txMetadata[txid] = { memo };
         }
-        navigation.navigate('Success', { amount: undefined });
+        navigation.navigate('Success', {
+          amount: undefined,
+          walletID,
+          assetTicker: isBtcWallet(wallet) ? 'BTC' : 'XBT',
+        });
         await new Promise(resolve => setTimeout(resolve, 3000)); // sleep to make sure network propagates
         fetchAndSaveWalletTransactions(wallet.getID());
       } else {
@@ -216,7 +227,7 @@ const PsbtWithHardwareWallet = () => {
     } catch (error) {
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
       setIsLoading(false);
-      console.log('error broadcasting:', error);
+      if (error instanceof UnknownBroadcastOutcome) setUnknownOutcome(true);
       const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
       presentAlert({ message });
     }
@@ -259,7 +270,7 @@ const PsbtWithHardwareWallet = () => {
           </TouchableOpacity>
           <BlueSpacing20 />
           <SecondButton
-            disabled={isLoading || (!isBtcWallet(wallet) && isElectrumDisabled)}
+            disabled={unknownOutcome || isLoading || (!isBtcWallet(wallet) && isElectrumDisabled)}
             onPress={broadcast}
             title={loc.send.confirm_sendNow}
             testID="PsbtWithHardwareWalletBroadcastTransactionButton"
@@ -292,6 +303,7 @@ const PsbtWithHardwareWallet = () => {
 
   const openScanner = async () => {
     navigation.navigate('ScanQRCode', {
+      walletID,
       showFileImportButton: true,
     });
   };

@@ -2,10 +2,11 @@ import React, { useEffect } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react-native';
 import { AppState, AppStateStatus, Text } from 'react-native';
 import { useXbtDisplayPrice } from '../../hooks/useXbtDisplayPrice';
-import { fetchNeoxexPrice } from '../../blue_modules/neoxex-price';
+import { fetchNonkycPrice } from '../../blue_modules/neoxex-price';
 import {
   XbtPriceQuote,
   createNeoxexXbtPriceQuote,
+  createExchangeQuote,
   createManualXbtPriceQuote,
   loadXbtPriceQuote,
   saveXbtPriceQuote,
@@ -13,7 +14,7 @@ import {
   formatXbtQuoteEstimate,
 } from '../../blue_modules/xbt-price';
 
-jest.mock('../../blue_modules/neoxex-price', () => ({ fetchNeoxexPrice: jest.fn() }));
+jest.mock('../../blue_modules/neoxex-price', () => ({ fetchNonkycPrice: jest.fn() }));
 jest.mock('../../blue_modules/xbt-price', () => ({
   ...jest.requireActual('../../blue_modules/xbt-price'),
   loadXbtPriceQuote: jest.fn(),
@@ -23,7 +24,7 @@ jest.mock('../../blue_modules/xbt-price', () => ({
 const load = jest.mocked(loadXbtPriceQuote);
 const save = jest.mocked(saveXbtPriceQuote);
 const clear = jest.mocked(clearSavedXbtPriceQuote);
-const fetchPrice = jest.mocked(fetchNeoxexPrice);
+const fetchPrice = jest.mocked(fetchNonkycPrice);
 const NOW = Date.UTC(2026, 9, 8, 12);
 const initialState = AppState.currentState;
 let changed: (state: AppStateStatus) => void;
@@ -59,7 +60,7 @@ beforeEach(() => {
   load.mockResolvedValue(createNeoxexXbtPriceQuote('10', NOW - 60000));
   save.mockResolvedValue(undefined);
   clear.mockResolvedValue(undefined);
-  fetchPrice.mockResolvedValue(createNeoxexXbtPriceQuote('20', NOW));
+  fetchPrice.mockResolvedValue(createExchangeQuote('nonkyc', '20', NOW, NOW));
 });
 afterEach(() => {
   cleanup();
@@ -68,27 +69,28 @@ afterEach(() => {
   AppState.currentState = initialState;
 });
 
-test('launch refresh replaces the cached quote and recalculates the displayed total', async () => {
+test('upgrading preserves the NeoxEX USDC estimate until a NonKYC USDT quote replaces it', async () => {
   const response = deferred<XbtPriceQuote>();
   fetchPrice.mockReturnValue(response.promise);
   const view = render(<Probe />);
   await waitFor(() => expect(fetchPrice).toHaveBeenCalledTimes(1));
   expect(view.getByTestId('estimate')).toHaveTextContent('12.35 USDC');
-  await act(async () => response.resolve(createNeoxexXbtPriceQuote('20', NOW)));
-  expect(view.getByTestId('estimate')).toHaveTextContent('24.69 USDC');
-  expect(save).toHaveBeenCalledWith(createNeoxexXbtPriceQuote('20', NOW));
+  await act(async () => response.resolve(createExchangeQuote('nonkyc', '20', NOW, NOW)));
+  expect(view.getByTestId('estimate')).toHaveTextContent('24.69 USDT');
+  expect(save).toHaveBeenCalledWith(createExchangeQuote('nonkyc', '20', NOW, NOW));
 });
 
 test('returning to the foreground refreshes once without polling or duplicate active events', async () => {
+  load.mockResolvedValue(createExchangeQuote('nonkyc', '10', NOW - 60000, NOW));
   const view = render(<Probe />);
-  await waitFor(() => expect(view.getByTestId('estimate')).toHaveTextContent('24.69 USDC'));
-  fetchPrice.mockResolvedValue(createNeoxexXbtPriceQuote('30', NOW));
+  await waitFor(() => expect(view.getByTestId('estimate')).toHaveTextContent('24.69 USDT'));
+  fetchPrice.mockResolvedValue(createExchangeQuote('nonkyc', '30', NOW, NOW));
   await act(async () => {
     foreground();
     changed('active');
   });
   expect(fetchPrice).toHaveBeenCalledTimes(2);
-  expect(view.getByTestId('estimate')).toHaveTextContent('37.04 USDC');
+  expect(view.getByTestId('estimate')).toHaveTextContent('37.04 USDT');
   view.unmount();
   expect(remove).toHaveBeenCalledTimes(1);
 });
@@ -107,11 +109,11 @@ test('a background launch waits for foreground and shares an in-flight refresh',
   expect(fetchPrice).toHaveBeenCalledTimes(1);
   let manualRequest!: Promise<void>;
   act(() => {
-    manualRequest = current.refreshNeoxexXbtPriceQuote();
+    manualRequest = current.refreshNonkycXbtPriceQuote();
   });
   expect(fetchPrice).toHaveBeenCalledTimes(1);
   await act(async () => {
-    response.resolve(createNeoxexXbtPriceQuote('20', NOW));
+    response.resolve(createExchangeQuote('nonkyc', '20', NOW, NOW));
     await manualRequest;
   });
 });
@@ -144,10 +146,10 @@ test.each(['manual', 'clear'])('a late market response cannot overwrite a newer 
     else await current.clearXbtPriceQuote();
     foreground();
   });
-  await act(async () => response.resolve(createNeoxexXbtPriceQuote('20', NOW)));
+  await act(async () => response.resolve(createExchangeQuote('nonkyc', '20', NOW, NOW)));
   expect(current.xbtPriceQuote).toEqual(action === 'manual' ? createManualXbtPriceQuote('7', 'USD') : null);
   expect(fetchPrice).toHaveBeenCalledTimes(1);
-  expect(save).not.toHaveBeenCalledWith(expect.objectContaining({ source: 'neoxex' }));
+  expect(save).not.toHaveBeenCalledWith(expect.objectContaining({ source: 'nonkyc' }));
 });
 
 test('slow hydration does not overwrite an explicit manual selection', async () => {
@@ -166,6 +168,6 @@ test('unmount invalidates a pending automatic response before persistence', asyn
   const view = render(<Probe />);
   await waitFor(() => expect(fetchPrice).toHaveBeenCalledTimes(1));
   view.unmount();
-  await act(async () => response.resolve(createNeoxexXbtPriceQuote('20', NOW)));
+  await act(async () => response.resolve(createExchangeQuote('nonkyc', '20', NOW, NOW)));
   expect(save).not.toHaveBeenCalled();
 });

@@ -91,7 +91,7 @@ interface SettingsContextType {
   xbtPriceQuote: XbtPriceQuote | null;
   saveManualXbtPriceQuote: (price: string, currency: string) => Promise<void>;
   clearXbtPriceQuote: () => Promise<void>;
-  refreshNeoxexXbtPriceQuote: () => Promise<void>;
+  refreshNonkycXbtPriceQuote: () => Promise<void>;
   preferredFiatCurrency: TFiatUnit;
   setPreferredFiatCurrencyStorage: (currency: TFiatUnit) => Promise<void>;
   language: string;
@@ -129,7 +129,7 @@ const defaultSettingsContext: SettingsContextType = {
   xbtPriceQuote: null,
   saveManualXbtPriceQuote: async () => {},
   clearXbtPriceQuote: async () => {},
-  refreshNeoxexXbtPriceQuote: async () => {},
+  refreshNonkycXbtPriceQuote: async () => {},
   preferredFiatCurrency: FiatUnit.USD,
   setPreferredFiatCurrencyStorage: async () => {},
   language: 'en',
@@ -164,7 +164,7 @@ const defaultSettingsContext: SettingsContextType = {
 export const SettingsContext = createContext<SettingsContextType>(defaultSettingsContext);
 
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.memo(({ children }: { children: React.ReactNode }) => {
-  const { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNeoxexXbtPriceQuote } = useXbtDisplayPrice();
+  const { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNonkycXbtPriceQuote } = useXbtDisplayPrice();
   const [preferredFiatCurrency, setPreferredFiatCurrencyState] = useState<TFiatUnit>(FiatUnit.USD);
   const [language, setLanguage] = useState<string>('en');
   const [isHandOffUseEnabled, setIsHandOffUseEnabledState] = useState<boolean>(false);
@@ -402,7 +402,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.m
       xbtPriceQuote,
       saveManualXbtPriceQuote,
       clearXbtPriceQuote,
-      refreshNeoxexXbtPriceQuote,
+      refreshNonkycXbtPriceQuote,
       preferredFiatCurrency,
       setPreferredFiatCurrencyStorage,
       language,
@@ -439,7 +439,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.m
       xbtPriceQuote,
       saveManualXbtPriceQuote,
       clearXbtPriceQuote,
-      refreshNeoxexXbtPriceQuote,
+      refreshNonkycXbtPriceQuote,
       preferredFiatCurrency,
       setPreferredFiatCurrencyStorage,
       language,
