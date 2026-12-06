@@ -61,7 +61,7 @@ beforeEach(() => {
     xbtPriceQuote: quote,
     saveManualXbtPriceQuote: jest.fn(),
     clearXbtPriceQuote: jest.fn(),
-    refreshNeoxexXbtPriceQuote: jest.fn(),
+    refreshNonkycXbtPriceQuote: jest.fn(),
   }));
   jest.spyOn(Clipboard, 'setString').mockImplementation(() => {});
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});

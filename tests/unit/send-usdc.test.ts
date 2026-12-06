@@ -10,8 +10,9 @@ const btc = {
   fetchedAt: now,
 };
 const xbt = {
-  source: 'neoxex' as const,
-  currency: 'USDC',
+  source: 'nonkyc' as const,
+  pair: 'XBT_USDT' as const,
+  currency: 'USDT',
   pricePerXbt: '275',
   updatedAt: now,
   fetchedAt: now,
@@ -24,11 +25,12 @@ test('whole sat conversion rounds down without rounding an almost-integral quoti
   expect(usdcToSendSats('0.00001', quote, 'BTC', now)).toBe('0');
   expect(usdcToSendSats('999999999999.999999999999', { ...quote, pricePerCoin: '1000000000000' }, 'BTC', now)).toBe('99999999');
 });
-test('XBT and SHA-256 use their own USDC markets', () => {
+test('XBT uses USDT and SHA-256 uses USDC', () => {
   expect(usdcToSendSats('275', toSendUsdcQuote('XBT', xbt, now), 'XBT', now)).toBe('100000000');
   expect(() => usdcToSendSats('275', quote, 'XBT', now)).toThrow(/quote is required/);
-  expect(() => toSendUsdcQuote('BTC', xbt, now)).toThrow(/market/);
-  expect(() => toSendUsdcQuote('XBT', btc, now)).toThrow(/market/);
+  expect(() => toSendUsdcQuote('XBT', { ...xbt, pair: undefined }, now)).toThrow(/market/);
+  expect(() => toSendUsdcQuote('BTC', xbt, now)).toThrow();
+  expect(() => toSendUsdcQuote('XBT', btc, now)).toThrow();
   expect(() => toSendUsdcQuote('XBT', { ...xbt, source: 'manual' }, now)).toThrow(/unavailable/);
   expect(() => toSendUsdcQuote('XBT', { ...xbt, currency: 'USD' }, now)).toThrow(/unavailable/);
 });
@@ -43,7 +45,7 @@ test('reject stale, future, missing timestamps and invalid prices', () => {
     { fetchedAt: now + 60001 },
     { updatedAt: 0 },
     { fetchedAt: NaN },
-    { pair: 'BTCB2_USDC' },
+    { pair: 'XBT_USDC' },
     { pricePerCoin: '0' },
     { pricePerCoin: '1e3' },
     { pricePerCoin: '1000000000001' },

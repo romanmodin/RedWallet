@@ -7,7 +7,7 @@ export function useXbtPriceClock(quote: Pick<XbtPriceQuote, 'source' | 'updatedA
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     setNow(Date.now());
-    if (quote?.source !== 'neoxex') return;
+    if (quote?.source !== 'neoxex' && quote?.source !== 'nonkyc') return;
     const timer = setInterval(() => setNow(Date.now()), 60000);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') setNow(Date.now());

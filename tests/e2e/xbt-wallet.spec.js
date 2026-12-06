@@ -46,7 +46,10 @@ async function openReceive(walletLabel, confirmBackup = false) {
 describe('RedWallet XBT-only release UI', () => {
   beforeEach(async () => {
     await device.clearKeychain();
-    await device.launchApp({ delete: true, permissions: { notifications: 'NO' } });
+    await device.launchApp({
+      delete: true,
+      permissions: { notifications: 'NO' },
+    });
     // A fresh hosted simulator can take longer to leave the native splash screen.
     await waitForWalletsList();
     // These deterministic no-funds tests cover offline creation and recovery.
@@ -235,13 +238,18 @@ describe('RedWallet XBT-only release UI', () => {
       .whileElement(by.id('XbtPriceScreen'))
       .scroll(250, 'down');
     await element(by.id('XbtQuoteCurrencyInput')).replaceText('USDC');
-    await element(by.id('XbtQuoteCurrencyInput')).tapReturnKey();
-    await waitForKeyboardToClose();
-    await waitFor(element(by.id('SaveXbtPrice')))
-      .toBeVisible()
-      .whileElement(by.id('XbtPriceScreen'))
-      .scroll(250, 'down');
+    // Android's replaceText sets the value without opening the keyboard.
+    if (device.getPlatform() === 'ios') {
+      await element(by.id('XbtQuoteCurrencyInput')).tapReturnKey();
+    }
+    const screen = element(by.id('XbtPriceScreen'));
+    await screen.scrollTo('bottom');
+    await waitForId('SaveXbtPrice');
     await element(by.id('SaveXbtPrice')).tap();
+    await waitFor(element(by.id('XbtPriceStatus')))
+      .toExist()
+      .withTimeout(16500);
+    await screen.scrollTo('bottom');
     await waitForId('XbtPriceStatus');
     await expect(element(by.id('XbtPriceStatus'))).toHaveText('Saved');
 
@@ -255,15 +263,13 @@ describe('RedWallet XBT-only release UI', () => {
       .whileElement(by.id('XbtPriceScreen'))
       .scroll(250, 'down');
     await expect(element(by.id('XbtPriceSavedQuote'))).toHaveText('1 XBT = 123.45 USDC');
-    await waitFor(element(by.id('ClearXbtPrice')))
-      .toBeVisible()
-      .whileElement(by.id('XbtPriceScreen'))
-      .scroll(250, 'up');
+    await screen.scrollTo('bottom');
+    await waitForId('ClearXbtPrice');
     await element(by.id('ClearXbtPrice')).tap();
     await waitFor(element(by.id('XbtPriceNoQuote')))
       .toBeVisible()
       .whileElement(by.id('XbtPriceScreen'))
-      .scroll(250, 'down');
+      .scroll(250, 'up');
     await expect(element(by.id('XbtPriceSavedQuote'))).not.toExist();
   });
 });
