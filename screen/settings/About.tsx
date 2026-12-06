@@ -63,7 +63,7 @@ const About: React.FC = () => {
   return (
     <SafeAreaScrollView testID="AboutScrollView">
       <View style={styles.center}>
-        <Image style={styles.logo} source={require('../../img/bluebeast.png')} />
+        <Image style={styles.logo} source={require('../../img/icon.png')} />
         <Text style={[styles.textFree, { color: colors.foregroundColor }]}>{loc.settings.about_free}</Text>
         <Text style={[styles.textBackup, { color: colors.alternativeTextColor }]}>
           {formatStringAddTwoWhiteSpaces(loc.settings.about_backup)}
