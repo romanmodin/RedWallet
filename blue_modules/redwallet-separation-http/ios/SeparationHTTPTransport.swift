@@ -22,6 +22,9 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         var serverTime: TimeInterval?
         var data = Data()
     }
+    // An independently trusted operator must be selected outside the evidence path.
+    // An unconfigured transport can only access the two existing SHA-256 providers.
+    private let independentTipEndpoint: URL?
     private let lock = NSLock()
     private var requests: [Int: Pending] = [:]
     private var invalidated = false
@@ -41,7 +44,8 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         return config
     }
     // Internal configuration injection is for offline URLProtocol tests, never exposed to JS.
-    init(configuration: URLSessionConfiguration = SeparationHTTPTransport.configuration()) {
+    init(configuration: URLSessionConfiguration = SeparationHTTPTransport.configuration(), independentTipEndpoint: URL? = nil) {
+        self.independentTipEndpoint = independentTipEndpoint
         super.init()
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
@@ -66,6 +70,7 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         guard evidence else { throw SeparationHTTPFailure.invalidRequest }
         if matches(#"^/block/[0-9a-f]{64}/header$"#) { return 160 }
         if matches(#"^/tx/[0-9a-f]{64}/hex$"#) { return 2_000_000 }
+        if matches(#"^/block/[0-9a-f]{64}/txid/0$"#) { return 64 }
         if matches(#"^/tx/[0-9a-f]{64}/merkle-proof$"#) { return 16384 }
         if matches(#"^/tx/[0-9a-f]{64}/outspend/(0|[1-9][0-9]{0,9})$"#),
            let index = UInt64(path.split(separator: "/").last!), index <= UInt32.max { return 16384 }
@@ -86,6 +91,9 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         guard limit > 0, limit <= maximum, let url = URL(string: value), url.absoluteString == value else {
             throw SeparationHTTPFailure.invalidRequest
         }
+        return uncachedRequest(url)
+    }
+    private static func uncachedRequest(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
@@ -95,10 +103,41 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         return request
     }
+    struct XbtTip: Equatable { let height: Int; let hash: String }
+    private struct TipReply: Decodable { let height: Int; let hash: String; let challenge: String }
+
+    // The request contains only a new challenge. No wallet data or evidence-source URL is accepted.
+    func readXbtTip(id: String, completion: @escaping (Result<XbtTip, Error>) -> Void) {
+        guard let endpoint = independentTipEndpoint, endpoint.baseURL == nil,
+              var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              ["", "/", "/chain-reference"].contains(parts.percentEncodedPath) else {
+            completion(.failure(SeparationHTTPFailure.invalidRequest)); return
+        }
+        let challenge = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        parts.queryItems = [URLQueryItem(name: "tip", value: "1"), URLQueryItem(name: "challenge", value: challenge)]
+        guard let url = parts.url else { completion(.failure(SeparationHTTPFailure.invalidRequest)); return }
+        start(id: id, request: Self.uncachedRequest(url), limit: 256) { result in
+            completion(result.flatMap { response in
+                guard let reply = try? JSONDecoder().decode(TipReply.self, from: Data(response.body.utf8)),
+                      reply.challenge == challenge, (961640...2147483647).contains(reply.height),
+                      reply.hash.utf8.count == 64, reply.hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                    return .failure(SeparationHTTPFailure.invalidReply)
+                }
+                return .success(XbtTip(height: reply.height, hash: reply.hash))
+            })
+        }
+    }
     func get(id: String, url: String, limit: Int, completion: @escaping (Result<SeparationHTTPResult, Error>) -> Void) {
         do {
-            guard !id.isEmpty, id.utf8.count <= 80 else { throw SeparationHTTPFailure.invalidRequest }
             let request = try Self.request(url: url, limit: limit)
+            start(id: id, request: request, limit: limit, completion: completion)
+        } catch { completion(.failure(error)) }
+    }
+    private func start(id: String, request: URLRequest, limit: Int, completion: @escaping (Result<SeparationHTTPResult, Error>) -> Void) {
+        do {
+            guard !id.isEmpty, id.utf8.count <= 80 else { throw SeparationHTTPFailure.invalidRequest }
             lock.lock()
             guard !invalidated, requests.count < 4, !requests.values.contains(where: { $0.id == id }) else {
                 lock.unlock(); throw SeparationHTTPFailure.unavailable

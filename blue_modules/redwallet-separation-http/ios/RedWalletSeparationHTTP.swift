@@ -4,7 +4,10 @@ import UIKit
 
 @objc(RedWalletSeparationHTTP)
 final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
-    private let transport = SeparationHTTPTransport()
+    // No default endpoint. A reviewed build may pin an independently operated
+    // reference. Neither the wallet history source nor JS can supply this URL.
+    private let transport = SeparationHTTPTransport(independentTipEndpoint:
+        (Bundle.main.object(forInfoDictionaryKey: "RedWalletIndependentXbtTipURL") as? String).flatMap { URL(string: $0) })
     private var backgroundObserver: NSObjectProtocol?
     // Calls from JS register and cancel on one queue, in bridge order.
     @objc var methodQueue: DispatchQueue { DispatchQueue.main }
@@ -35,6 +38,19 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
         }
     }
 
+    @objc(readXbtTip:resolver:rejecter:)
+    func readXbtTip(_ identifier: String, resolver resolve: @escaping RCTPromiseResolveBlock,
+                    rejecter reject: @escaping RCTPromiseRejectBlock) {
+        guard UIApplication.shared.applicationState == .active else {
+            reject("proof_tip_inactive", "Tip unavailable while inactive.", nil); return
+        }
+        transport.readXbtTip(id: identifier) { result in
+            switch result {
+            case .success(let tip): resolve(["height": tip.height, "hash": tip.hash])
+            case .failure: reject("proof_tip_failed", "Independent XBT tip unavailable.", nil)
+            }
+        }
+    }
     @objc func cancel(_ identifier: String) { transport.cancel(id: identifier) }
     @objc func invalidate() {
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }

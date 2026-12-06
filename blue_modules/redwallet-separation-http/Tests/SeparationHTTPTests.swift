@@ -35,6 +35,79 @@ final class SeparationHTTPTests: XCTestCase {
             transport.get(id: id, url: url, limit: limit) { continuation.resume(with: $0) }
         }
     }
+    private func useIndependentTip(_ endpoint: String) {
+        transport.invalidate()
+        let config = SeparationHTTPTransport.configuration()
+        config.protocolClasses = [ProofProtocol.self]
+        transport = SeparationHTTPTransport(configuration: config, independentTipEndpoint: URL(string: endpoint))
+    }
+    private func readTip() async throws -> SeparationHTTPTransport.XbtTip {
+        try await withCheckedThrowingContinuation { callback in
+            transport.readXbtTip(id: "tip") { callback.resume(with: $0) }
+        }
+    }
+    func testXbtTipBindsEachReadToItsRequestAndSeesSameHeightReplacement() async throws {
+        useIndependentTip("https://reference.invalid/chain-reference")
+        let hashA = String(repeating: "a", count: 64)
+        let hashB = String(repeating: "b", count: 64)
+        var challenges: [String] = []
+        ProofProtocol.handler = { stub in
+            let request = stub.request
+            XCTAssertEqual(request.url?.host, "reference.invalid")
+            XCTAssertEqual(request.url?.path, "/chain-reference")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertFalse(request.httpShouldHandleCookies)
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+            XCTAssertEqual(query.map { $0.name }, ["tip", "challenge"])
+            XCTAssertEqual(query[0].value, "1")
+            let challenge = query[1].value!
+            XCTAssertEqual(challenge.count, 32)
+            challenges.append(challenge)
+            let body: [String: Any] = [
+                "height": 980000, "hash": challenges.count == 1 ? hashA : hashB,
+                "challenge": challenges.count == 3 ? challenges[0] : challenge
+            ]
+            stub.reply(try! JSONSerialization.data(withJSONObject: body))
+        }
+        let first = try await readTip()
+        let replacement = try await readTip()
+        XCTAssertEqual(first, .init(height: 980000, hash: hashA))
+        XCTAssertEqual(replacement, .init(height: 980000, hash: hashB))
+        do { _ = try await readTip(); XCTFail("accepted earlier challenge") } catch {}
+        XCTAssertEqual(Set(challenges).count, 3)
+        XCTAssertThrowsError(try SeparationHTTPTransport.request(url: "https://reference.invalid/chain-reference?tip=1", limit: 256))
+    }
+    func testXbtTipRejectsUnboundOrMalformedMetadata() async {
+        useIndependentTip("https://reference.invalid/")
+        for field in ["challenge", "height", "hash", "size"] {
+            ProofProtocol.handler = { stub in
+                let query = URLComponents(url: stub.request.url!, resolvingAgainstBaseURL: false)!.queryItems!
+                var body: [String: Any] = ["challenge": query.last!.value!, "height": 980000, "hash": self.fixtureHash]
+                switch field {
+                case "challenge": body.removeValue(forKey: field)
+                case "height": body[field] = 12
+                case "hash": body[field] = String(repeating: "x", count: 64)
+                default: body["padding"] = String(repeating: "x", count: 256)
+                }
+                stub.reply(try! JSONSerialization.data(withJSONObject: body))
+            }
+            do { _ = try await readTip(); XCTFail("accepted invalid field: " + field) } catch {}
+        }
+    }
+    func testXbtTipRequiresAnEligibleConfiguredEndpoint() async {
+        ProofProtocol.handler = { stub in
+            XCTFail("invalid reference reached transport")
+            stub.reply(Data())
+        }
+        do { _ = try await readTip(); XCTFail("accepted missing endpoint") } catch {}
+        for endpoint in ["http://reference.invalid/", "https://user@reference.invalid/",
+                         "https://reference.invalid/private", "https://reference.invalid/?height=1",
+                         "https://reference.invalid/#tip"] {
+            useIndependentTip(endpoint)
+            do { _ = try await readTip(); XCTFail("accepted invalid endpoint") } catch {}
+        }
+    }
     func testRequestPolicyAndNoCredentialsOrCookieStores() throws {
         let config = SeparationHTTPTransport.configuration()
         XCTAssertNil(config.urlCache); XCTAssertNil(config.httpCookieStorage); XCTAssertNil(config.urlCredentialStorage)
