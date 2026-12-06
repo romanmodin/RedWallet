@@ -338,6 +338,14 @@ jobs:
         run: |
           npm run e2e:test:ios-release -- tests/e2e/sha256-broadcaster.spec.js --runTestsByPath --record-logs failing --take-screenshots failing --headless --retries 0 --reuse --artifacts-location ./artifacts/sha256-detox
 
+      - name: Verify automatic NonKYC pricing on iPhone
+        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && startsWith(github.ref_name, 'release/ios-combined-lightning-sha256-') }}
+        timeout-minutes: 8
+        env:
+          REDWALLET_NONKYC_NATIVE: '1'
+        run: |
+          npm run e2e:test:ios-release -- tests/e2e/nonkyc-price.spec.js --runTestsByPath --record-logs failing --take-screenshots failing --headless --retries 0 --reuse --artifacts-location ./artifacts/nonkyc-detox
+
       - name: Verify artwork and read-only pool discovery
         timeout-minutes: 10
         if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' }}

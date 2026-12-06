@@ -78,6 +78,7 @@ describe('native Electrum TLS authentication', () => {
   for (const scenario of selectedScenarios) {
     it(scenario.name, async () => {
       let requests = 0;
+      let caseFailed = false;
       let beforeRestart = null;
       let resetReceipt = null;
       const directory = path.join(process.cwd(), 'artifacts/tls/diagnostics', scenario.id);
@@ -175,6 +176,7 @@ describe('native Electrum TLS authentication', () => {
           assert.equal(requests, 0, 'Rejected TLS must never receive Electrum requests');
         }
       } catch (error) {
+        caseFailed = true;
         // The automatic failure screenshot runs after finally; preserve the
         // actual failed UI before cleanup terminates the app.
         console.error('[tls-e2e] failed:', scenario.name, 'RPCs:', requests, error.stack || error.message);
@@ -195,7 +197,10 @@ describe('native Electrum TLS authentication', () => {
           .catch(() => {});
         throw error;
       } finally {
-        await cleanupTlsFixture(device, server, sockets);
+        await cleanupTlsFixture(device, server, sockets).catch(cleanupError => {
+          if (!caseFailed) throw cleanupError;
+          console.error('[tls-e2e] cleanup also failed:', cleanupError);
+        });
       }
       // Only write success after every native assertion AND fixture cleanup.
       fs.writeFileSync(

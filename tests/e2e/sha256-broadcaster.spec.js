@@ -3,15 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { by, device, element, waitFor } from 'detox';
-import {
-  dismissAlertByText,
-  enterMnemonicText,
-  goBack,
-  tapAndTapAgainIfElementIsNotVisible,
-  waitForId,
-  waitForText,
-  waitForWalletsList,
-} from './helperz';
+import { dismissAlertByText, enterMnemonicText, goBack, waitForId, waitForText, waitForWalletsList } from './helperz';
 import account from '../fixtures/keystone3-btc-crypto-account.json';
 import { startFixture } from '../native/sha256/loopback.cjs';
 
@@ -66,7 +58,9 @@ suite('Native SHA-256 watch-only broadcaster', () => {
       await device.launchApp({ newInstance: false, launchArgs: { electrum_disabled: '1' }, permissions: { notifications: 'NO' } });
       await device.disableSynchronization();
       await waitForWalletsList();
-      await tapAndTapAgainIfElementIsNotVisible('CreateAWallet', 'ImportWallet');
+      await waitForId('AddWalletButton');
+      await element(by.id('AddWalletButton')).tap();
+      await waitForId('ActivateBtcButton');
       await element(by.id('ActivateBtcButton')).tap();
       await waitForText('SHA-256 · Native SegWit (BIP84)');
       await element(by.id('ImportWallet')).tap();
