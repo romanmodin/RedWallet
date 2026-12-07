@@ -6,18 +6,19 @@ import { by, device, element, waitFor } from 'detox';
 import { waitForId, waitForWalletsList } from './helperz';
 
 const suite = process.env.REDWALLET_NONKYC_NATIVE === '1' ? describe : describe.skip;
-const bundle = 'com.romanmodin.redwallet';
-const group = 'group.' + bundle;
+const group = 'group.com.romanmodin.redwallet';
+const quoteKey = 'xbtDisplayPrice.v1';
+
+// Use the booted device's preferences daemon, as the app does on launch.
+function simulatorDefaults(operation, key, ...args) {
+  return execFileSync('xcrun', ['simctl', 'spawn', device.id, 'defaults', operation, group, key, ...args], { encoding: 'utf8' }).trim();
+}
 
 suite('Native NonKYC XBT pricing', () => {
   it('automatically replaces an archived USDC quote with an XBT/USDT market quote at startup', async () => {
     assert.equal(device.getPlatform(), 'ios');
     await device.uninstallApp();
     await device.installApp();
-    const container = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, bundle, group], { encoding: 'utf8' }).trim();
-    const preferences = path.join(container, 'Library/Preferences');
-    fs.mkdirSync(preferences, { recursive: true });
-    const domain = path.join(preferences, group);
     const oldTime = Date.now() - 86400000;
     const oldQuote = {
       source: 'neoxex',
@@ -26,8 +27,11 @@ suite('Native NonKYC XBT pricing', () => {
       updatedAt: oldTime,
       fetchedAt: oldTime,
     };
-    execFileSync('defaults', ['write', domain, 'electrum_disabled', '-string', '1']);
-    execFileSync('defaults', ['write', domain, 'xbtDisplayPrice.v1', '-string', JSON.stringify(oldQuote)]);
+    simulatorDefaults('write', 'electrum_disabled', '-string', '1');
+    simulatorDefaults('write', quoteKey, '-string', JSON.stringify(oldQuote));
+    const seededQuote = JSON.parse(simulatorDefaults('read', quoteKey));
+    assert.deepEqual(seededQuote, oldQuote, 'The simulator must hold the archived quote before startup');
+    const launchTime = Date.now();
     await device.launchApp({
       newInstance: false,
       launchArgs: { electrum_disabled: '1' },
@@ -43,6 +47,12 @@ suite('Native NonKYC XBT pricing', () => {
     const { label } = await element(by.id('XbtPriceSavedQuote')).getAttributes();
     assert.match(label, /^1 XBT = (?:0|[1-9]\d*)(?:\.\d+)? USDT$/);
     assert(Number(label.split(' ')[3]) > 0);
+    const savedQuote = JSON.parse(simulatorDefaults('read', quoteKey));
+    assert.equal(savedQuote.source, 'nonkyc');
+    assert.equal(savedQuote.pair, 'XBT_USDT');
+    assert.equal(savedQuote.currency, 'USDT');
+    assert.equal(label, `1 XBT = ${savedQuote.pricePerXbt} USDT`);
+    assert(Number.isSafeInteger(savedQuote.fetchedAt) && savedQuote.fetchedAt >= launchTime);
     const directory = path.resolve('artifacts/nonkyc-price');
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(
@@ -52,7 +62,8 @@ suite('Native NonKYC XBT pricing', () => {
           source: execFileSync('git', ['rev-parse', 'HEAD'], {
             encoding: 'utf8',
           }).trim(),
-          priorSource: 'neoxex',
+          priorSource: seededQuote.source,
+          savedQuote,
           observedSource: 'NonKYC',
           displayedQuote: label,
           observedAt: new Date().toISOString(),
