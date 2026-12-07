@@ -4,7 +4,7 @@ import BigNumber from 'bignumber.js';
 export const BTC_USDC_PRICE_STORAGE_KEY = 'btcUsdcDisplayPrice.v1';
 export const BTC_USDC_PAIR = 'BTC_USDC';
 export interface BtcUsdcPriceQuote {
-  source: 'neoxex';
+  source: 'coinbase';
   pair: typeof BTC_USDC_PAIR;
   currency: 'USDC';
   pricePerBtc: string;
@@ -13,7 +13,7 @@ export interface BtcUsdcPriceQuote {
 }
 
 /** A display-only SHA-256 quote; it never enters spending or the XBT rate cache. */
-export function createNeoxexBtcUsdcPriceQuote(pricePerBtc: string, tradeTime: number, fetchedAt = Date.now()): BtcUsdcPriceQuote {
+export function createCoinbaseBtcUsdcPriceQuote(pricePerBtc: string, tradeTime: number, fetchedAt = Date.now()): BtcUsdcPriceQuote {
   if (typeof pricePerBtc !== 'string' || pricePerBtc.length > 64 || !/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(pricePerBtc)) {
     throw new Error('Invalid BTC/USDC price.');
   }
@@ -35,7 +35,7 @@ export function createNeoxexBtcUsdcPriceQuote(pricePerBtc: string, tradeTime: nu
   )
     throw new Error('Invalid BTC/USDC quote time.');
   return {
-    source: 'neoxex',
+    source: 'coinbase',
     pair: BTC_USDC_PAIR,
     currency: 'USDC',
     pricePerBtc: price.toFixed(),
@@ -48,7 +48,7 @@ function validateQuote(value: unknown): BtcUsdcPriceQuote {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid BTC/USDC quote.');
   const q = value as Partial<BtcUsdcPriceQuote>;
   if (
-    q.source !== 'neoxex' ||
+    q.source !== 'coinbase' ||
     q.pair !== BTC_USDC_PAIR ||
     q.currency !== 'USDC' ||
     typeof q.pricePerBtc !== 'string' ||
@@ -57,7 +57,7 @@ function validateQuote(value: unknown): BtcUsdcPriceQuote {
   ) {
     throw new Error('Invalid BTC/USDC quote.');
   }
-  return createNeoxexBtcUsdcPriceQuote(q.pricePerBtc, q.updatedAt, q.fetchedAt);
+  return createCoinbaseBtcUsdcPriceQuote(q.pricePerBtc, q.updatedAt, q.fetchedAt);
 }
 
 let storageQueue: Promise<void> = Promise.resolve();

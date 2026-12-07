@@ -30,7 +30,7 @@ export default function BtcUsdcEstimate({ satoshis, inline = false, style, testI
       numberOfLines={inline ? undefined : 1}
       adjustsFontSizeToFit={!inline}
       minimumFontScale={0.75}
-      accessibilityLabel={`SHA-256 approximate value ${estimate}. NeoxEX last trade ${new Date(quote.updatedAt).toLocaleString()}${stale ? '. Stale quote.' : ''}`}
+      accessibilityLabel={`SHA-256 approximate value ${estimate}. Coinbase last trade ${new Date(quote.updatedAt).toLocaleString()}${stale ? '. Stale quote.' : ''}`}
     >
       {inline ? ` (${text})` : text}
     </Text>

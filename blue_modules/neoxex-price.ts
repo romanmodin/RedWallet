@@ -1,8 +1,8 @@
-import { createNeoxexBtcUsdcPriceQuote, BtcUsdcPriceQuote, BTC_USDC_PAIR } from './btc-usdc-price';
+import { createCoinbaseBtcUsdcPriceQuote, BtcUsdcPriceQuote } from './btc-usdc-price';
 import { createExchangeQuote, XbtPriceQuote } from './xbt-price';
 
 export const NONKYC_PRICE_ENDPOINT = 'https://api.nonkyc.io/api/v2/market/getbysymbol/XBT_USDT';
-export const NEOXEX_BTC_PRICE_ENDPOINT = 'https://neoxa.exchange/api/exchange/trades/BTC_USDC?limit=1';
+export const COINBASE_BTC_PRICE_ENDPOINT = 'https://api.coinbase.com/api/v3/brokerage/market/products/BTC-USDC/ticker?limit=1';
 
 type Market<T> = {
   pair: string;
@@ -17,21 +17,21 @@ const XBT_MARKET: Market<XbtPriceQuote> = {
   createQuote: (price, time, fetchedAt) => createExchangeQuote('nonkyc', price, time, fetchedAt),
 };
 const BTC_MARKET: Market<BtcUsdcPriceQuote> = {
-  pair: BTC_USDC_PAIR,
-  endpoint: NEOXEX_BTC_PRICE_ENDPOINT,
+  pair: 'BTC-USDC',
+  endpoint: COINBASE_BTC_PRICE_ENDPOINT,
   label: 'BTC',
-  createQuote: createNeoxexBtcUsdcPriceQuote,
+  createQuote: createCoinbaseBtcUsdcPriceQuote,
 };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_CHARACTERS = 16_384;
 const MAX_FUTURE_SKEW_MS = 60_000;
 
-class NeoxexPriceError extends Error {}
+class MarketPriceError extends Error {}
 
 function invalidQuote(label: string): never {
-  throw new NeoxexPriceError(
-    `${label === 'XBT' ? 'NonKYC' : 'NeoxEX'} returned invalid ${label}/${label === 'XBT' ? 'USDT' : 'USDC'} price data.`,
+  throw new MarketPriceError(
+    `${label === 'XBT' ? 'NonKYC' : 'Coinbase'} returned invalid ${label}/${label === 'XBT' ? 'USDT' : 'USDC'} price data.`,
   );
 }
 
@@ -40,26 +40,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function readTradeTime(value: unknown, fetchedAt: number, label: string): number {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value)) {
     return invalidQuote(label);
   }
-  const timestamp = Date.parse(value);
+  const timestamp = Date.parse(value.replace(/(\.\d{3})\d+Z$/, '$1Z'));
   if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > fetchedAt + MAX_FUTURE_SKEW_MS) {
     return invalidQuote(label);
   }
   // Date.parse normalizes some invalid calendar dates instead of rejecting them.
   if (new Date(timestamp).toISOString().slice(0, 19) !== value.slice(0, 19)) return invalidQuote(label);
   return timestamp;
-}
-
-function priceAsDecimal(value: unknown, label: string): string {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1_000_000_000_000) return invalidQuote(label);
-  const shortest = String(value);
-  if (!shortest.includes('e')) return shortest;
-  const decimal = value.toFixed(12).replace(/\.?0+$/, '');
-  // Match the shared quote precision without silently rounding the exchange price.
-  if (Number(decimal) !== value) return invalidQuote(label);
-  return decimal;
 }
 
 async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<T> {
@@ -72,9 +62,9 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
     signal,
   });
   if (response.status === 429)
-    throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} rate limit reached. Try refreshing later.`);
+    throw new MarketPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'Coinbase'} rate limit reached. Try refreshing later.`);
   if (!response.ok)
-    throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} price is unavailable. Try refreshing later.`);
+    throw new MarketPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'Coinbase'} price is unavailable. Try refreshing later.`);
   const declaredLength = response.headers.get('content-length');
   if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_RESPONSE_CHARACTERS)) {
     return invalidQuote(label);
@@ -102,18 +92,25 @@ async function requestQuote<T>(signal: AbortSignal, market: Market<T>): Promise<
       return invalidQuote(label);
     }
   }
-  if (!isRecord(data) || data.success !== true || data.pair !== market.pair || !Array.isArray(data.trades) || data.trades.length !== 1) {
+  if (!isRecord(data) || !Array.isArray(data.trades) || data.trades.length !== 1) {
     return invalidQuote(label);
   }
   const trade: unknown = data.trades[0];
-  if (!isRecord(trade) || typeof trade.trade_id !== 'string' || trade.trade_id.length === 0 || trade.trade_id.length > 128) {
+  if (
+    !isRecord(trade) ||
+    trade.product_id !== market.pair ||
+    typeof trade.price !== 'string' ||
+    typeof trade.trade_id !== 'string' ||
+    trade.trade_id.length === 0 ||
+    trade.trade_id.length > 128
+  ) {
     return invalidQuote(label);
   }
   const fetchedAt = Date.now();
-  const tradeTime = readTradeTime(trade.executed_at, fetchedAt, label);
+  const tradeTime = readTradeTime(trade.time, fetchedAt, label);
   try {
     // Preserve the actual trade time even when old; the UI labels its age/staleness.
-    return market.createQuote(priceAsDecimal(trade.price, label), tradeTime, fetchedAt);
+    return market.createQuote(trade.price, tradeTime, fetchedAt);
   } catch {
     return invalidQuote(label);
   }
@@ -125,7 +122,7 @@ async function fetchMarket<T>(market: Market<T>): Promise<T> {
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_resolve, reject) => {
     deadline = setTimeout(() => {
-      reject(new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} price request timed out. Try refreshing later.`));
+      reject(new MarketPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'Coinbase'} price request timed out. Try refreshing later.`));
       controller.abort();
     }, REQUEST_TIMEOUT_MS);
   });
@@ -133,8 +130,8 @@ async function fetchMarket<T>(market: Market<T>): Promise<T> {
     // Keep the deadline and cancellation active through response-body reading.
     return await Promise.race([requestQuote(controller.signal, market), timedOut]);
   } catch (error) {
-    if (error instanceof NeoxexPriceError) throw error;
-    throw new NeoxexPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'NeoxEX'} price is unavailable. Try refreshing later.`);
+    if (error instanceof MarketPriceError) throw error;
+    throw new MarketPriceError(`${market.label === 'XBT' ? 'NonKYC' : 'Coinbase'} price is unavailable. Try refreshing later.`);
   } finally {
     if (deadline !== undefined) clearTimeout(deadline);
     controller.abort();
@@ -142,4 +139,4 @@ async function fetchMarket<T>(market: Market<T>): Promise<T> {
 }
 
 export const fetchNonkycPrice = (): Promise<XbtPriceQuote> => fetchMarket(XBT_MARKET);
-export const fetchNeoxexBtcPrice = (): Promise<BtcUsdcPriceQuote> => fetchMarket(BTC_MARKET);
+export const fetchCoinbaseBtcPrice = (): Promise<BtcUsdcPriceQuote> => fetchMarket(BTC_MARKET);
