@@ -11,6 +11,8 @@ const suite = process.env.REDWALLET_SHA256_NATIVE === '1' ? describe : describe.
 const directory = path.resolve('artifacts/sha256-session');
 const bundle = 'com.romanmodin.redwallet';
 const visible = async (id, scroll) => {
+  // With synchronization disabled, the destination screen can mount after the navigation tap returns.
+  await waitForId(scroll);
   await waitFor(element(by.id(id)))
     .toBeVisible()
     .whileElement(by.id(scroll))

@@ -103,21 +103,31 @@ export async function resetArtworkSimulator(
     timeout: Math.min(60000, remaining()),
   });
   // Poll observations only: never repeat a reset or relaunch.
-  // If Spotlight was running, its replacement also has to appear (the same
-  // service-refresh barrier used by Appium's iOS permission-reset handling).
   for (;;) {
-    remaining();
     const after = await observe('after');
-    remaining();
-    if (
-      after.springboard &&
-      after.springboard !== before.springboard &&
-      (!before.spotlight || (after.spotlight && after.spotlight !== before.spotlight))
-    ) {
+    const replacedShell = after.springboard && after.springboard !== before.springboard;
+    let uiAppearance;
+    if (replacedShell && before.spotlight && !after.spotlight) {
+      // Spotlight may stay stopped after the reset. Require a response from
+      // the replacement simulator UI before allowing the test to launch.
+      try {
+        uiAppearance = run('xcrun', ['simctl', 'ui', deviceId, 'appearance'], {
+          encoding: 'utf8',
+          timeout: Math.min(15000, remaining()),
+        }).trim();
+        if (!['light', 'dark'].includes(uiAppearance)) throw new Error('Unexpected simulator appearance: ' + uiAppearance);
+      } catch (error) {
+        if (error?.code !== 'ETIMEDOUT') throw error;
+        observationTimeouts.push({ stage: 'ui-appearance', elapsedMs: now() - started });
+      }
+      remaining();
+    }
+    if (replacedShell && (!before.spotlight || (after.spotlight && after.spotlight !== before.spotlight) || uiAppearance)) {
       return {
         deviceId,
         before,
         after,
+        ...(uiAppearance && { uiAppearance }),
         observationTimeouts,
         elapsedMs: now() - started,
       };

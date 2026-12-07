@@ -118,6 +118,39 @@ test('an absent optional Spotlight does not prevent observing a real SpringBoard
   expect(receipt.after.spotlight).toBeUndefined();
 });
 
+test('a restarted shell can answer the UI probe while the previously running Spotlight stays stopped', async () => {
+  const ticks = clock();
+  const snapshots = [table(), table(100, 0), table(101, 0), table(101, 0)];
+  let probes = 0;
+  const run = jest.fn((command, args, options) => {
+    if (command === 'applesimutils') return '';
+    if (args.includes('launchctl')) return snapshots.shift();
+    expect(args).toEqual(['simctl', 'ui', id, 'appearance']);
+    expect(options.timeout).toBeLessThanOrEqual(15000);
+    if (probes++ === 0) throw Object.assign(new Error('UI query timed out'), { code: 'ETIMEDOUT' });
+    return 'light\n';
+  });
+  const receipt = await resetArtworkSimulator(run, id, ticks);
+  expect(receipt).toMatchObject({
+    before: { springboard: 100, spotlight: 200 },
+    after: { springboard: 101 },
+    uiAppearance: 'light',
+    observationTimeouts: [{ stage: 'ui-appearance', elapsedMs: 500 }],
+  });
+  expect(snapshots).toHaveLength(0);
+  expect(run.mock.calls.filter(([command]) => command === 'applesimutils')).toHaveLength(1);
+});
+
+test('missing Spotlight and an invalid UI response cannot establish readiness', async () => {
+  const snapshots = [table(), table(101, 0)];
+  const run = jest.fn((command, args) => {
+    if (command === 'applesimutils') return '';
+    if (args.includes('launchctl')) return snapshots.shift();
+    return 'unknown';
+  });
+  await expect(resetArtworkSimulator(run, id, clock())).rejects.toThrow('Unexpected simulator appearance');
+});
+
 test('missing initial SpringBoard fails before modifying simulator state', async () => {
   const run = jest.fn(() => table(0, 0));
   await expect(resetArtworkSimulator(run, id, clock())).rejects.toThrow('SpringBoard');
