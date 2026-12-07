@@ -3,7 +3,6 @@ import { ECPairFactory } from 'ecpair';
 import Realm from 'realm';
 import ecc from '../../blue_modules/noble_ecc';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
-import * as standardHardware from '../../class/xbt/standard-hardware';
 import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { XBT_MAINNET_CHECKPOINT_HEADER } from '../../class/xbt/electrum-checkpoint';
@@ -18,6 +17,7 @@ jest.mock('react-native-default-preference', () => ({
     clear: jest.fn(),
   },
 }));
+jest.mock('../../class/xbt/standard-hardware-platform', () => ({ STANDARD_HARDWARE_RELEASE_ENABLED: true }));
 jest.mock('electrum-client', () => jest.fn().mockImplementation(() => mockClient));
 
 let mockClient: ReturnType<typeof clientFor>;
@@ -121,7 +121,6 @@ beforeEach(async () => {
   BlueElectrum.forceDisconnect();
   await BlueElectrum.setDisabled(false);
   (Realm as any).__mockRealmHelpers.reset();
-  jest.spyOn(standardHardware, 'assertStandardHardwareReleased').mockImplementation(() => {});
 });
 afterEach(() => {
   global.fetch = originalFetch;

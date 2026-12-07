@@ -40,6 +40,7 @@ jest.mock('react-native-default-preference', () => ({
 // Only the runtime release switch is bypassed in this opt-in test.
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
+  STANDARD_HARDWARE_RELEASE_ENABLED: true,
   assertStandardHardwareReleased: jest.fn(),
 }));
 

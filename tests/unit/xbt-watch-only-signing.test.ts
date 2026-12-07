@@ -3,6 +3,7 @@ import { ECPairFactory } from 'ecpair';
 import ecc from '../../blue_modules/noble_ecc';
 import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
+import { STANDARD_HARDWARE_UNAVAILABLE_MESSAGE } from '../../class/xbt/standard-hardware';
 import { signUnifiedP2wpkhInput, finalizeUnifiedP2wpkhInput } from '../../class/xbt/unified-psbt';
 
 const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -40,6 +41,22 @@ function fixture(fingerprint?: string) {
 }
 
 describe('XBT external signing', () => {
+  it('preserves a saved Standard preference but blocks signing in a build without Standard', async () => {
+    const { watch } = fixture();
+    watch.xbt_hardware_signing_mode = 'standard';
+    watch.prepareForSerialization();
+    const restored = WatchOnlyWallet.fromJson(JSON.stringify(watch)) as unknown as WatchOnlyWallet;
+    restored.init();
+    expect(restored.isStandardHardwareSigningUnavailable()).toBe(true);
+    expect(restored.allowSend()).toBe(false);
+    await expect(restored.createStandardHardwareSend([], [], 1, '')).rejects.toThrow(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
+    const retry = { skipReplayCheck: true, isActive: () => true, reviewFee: async () => true };
+    await expect(restored.createStandardHardwareSend([], [], 1, '', undefined, retry)).rejects.toThrow(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
+    restored.setUseWithHardwareWalletEnabled(false);
+    expect(() => restored.setUseWithHardwareWalletEnabled(true)).toThrow(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
+    expect(restored.getHardwareSigningMode()).toBe('standard');
+  });
+
   it('retains all four master fingerprint bytes on the input and change output', () => {
     const fingerprint = 'd1230000';
     const { request } = fixture(fingerprint);

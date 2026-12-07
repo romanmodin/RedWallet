@@ -2,6 +2,7 @@ import { verifyPublicFundingSeparation } from '../xbt/separation-service';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import {
   assertStandardHardwareReleased,
+  STANDARD_HARDWARE_RELEASE_ENABLED,
   FundingInput,
   FundingProof,
   UnsupportedFundingSignatures,
@@ -50,6 +51,10 @@ export class WatchOnlyWallet extends LegacyWallet {
 
   getHardwareSigningMode() {
     return this.xbt_hardware_signing_mode === 'standard' ? 'standard' : 'unified';
+  }
+
+  isStandardHardwareSigningUnavailable() {
+    return this.type === WatchOnlyWallet.type && this.getHardwareSigningMode() === 'standard' && !STANDARD_HARDWARE_RELEASE_ENABLED;
   }
 
   setHardwareSigningMode(mode: 'unified' | 'standard') {
@@ -165,6 +170,7 @@ export class WatchOnlyWallet extends LegacyWallet {
   allowSend() {
     return (
       this.useWithHardwareWalletEnabled() &&
+      !this.isStandardHardwareSigningUnavailable() &&
       (this.getHardwareSigningMode() !== 'standard' || this._hdWalletInstance instanceof XbtSegwitBech32Wallet) &&
       (this._hdWalletInstance instanceof XbtSegwitBech32Wallet || this._hdWalletInstance instanceof XbtTaprootWallet)
     );
@@ -651,6 +657,7 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   setUseWithHardwareWalletEnabled(enabled: boolean) {
+    if (enabled && this.isStandardHardwareSigningUnavailable()) assertStandardHardwareReleased();
     proofGeneration.set(this, {});
     standardFunding.delete(this);
     approvedExternalTransactions.delete(this);

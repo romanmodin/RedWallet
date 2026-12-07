@@ -5,6 +5,7 @@ import confirm from '../../helpers/confirm';
 import { updatePaymentRecipient } from '../../helpers/update-payment-recipient';
 import { isXbtTaprootWallet } from '../../class/xbt-taproot-transaction';
 import { confirmXbtPayment } from '../../class/xbt/payment-warning';
+import { STANDARD_HARDWARE_UNAVAILABLE_MESSAGE } from '../../class/xbt/standard-hardware';
 import { getPayjoinUrl, supportsPayjoin } from '../../class/payjoin-policy';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { XBT_PROFILE } from '../../class/xbt/profile';
@@ -17,9 +18,10 @@ import assert from 'assert';
 import BigNumber from 'bignumber.js';
 import { TOptions } from 'bip21';
 import * as bitcoin from 'bitcoinjs-lib';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   Dimensions,
   findNodeHandle,
@@ -90,6 +92,8 @@ export interface IFee {
 }
 type NavigationProps = NativeStackNavigationProp<SendDetailsStackParamList, 'SendDetails'>;
 type RouteProps = RouteProp<SendDetailsStackParamList, 'SendDetails'>;
+const replayOverrideLabel = 'Disable XBT-only replay protection for this transaction';
+
 const SendDetails = () => {
   const { wallets, sleep, txMetadata, saveToDisk } = useStorage();
   const navigation = useExtendedNavigation<NavigationProps>();
@@ -107,6 +111,11 @@ const SendDetails = () => {
   const scrollView = useRef<FlatList<IPaymentDestinations>>(null);
   const scrollIndex = useRef(0);
   const signingScreenVisit = useRef(0);
+  const [replayOverrideVisit, setReplayOverrideVisit] = useState<number | null>(null);
+  const resetReplayChoice = useCallback(() => {
+    signingScreenVisit.current++;
+    setReplayOverrideVisit(null);
+  }, []);
   /** Used so we only clear coin-selection (utxos) when the user switches wallet, not on first mount (e.g. Send opened from wallet details with pre-selected UTXOs). */
   const prevWalletIdForCoinResetRef = useRef<string | null>(null);
   const { colors } = useTheme();
@@ -118,6 +127,12 @@ const SendDetails = () => {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [wallet, setWallet] = useState<TWallet | null>(null);
+  const standardHardwareUnavailable = wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable();
+  const standardSigning =
+    wallet instanceof WatchOnlyWallet &&
+    wallet.type === WatchOnlyWallet.type &&
+    wallet.getHardwareSigningMode() === 'standard' &&
+    wallet.allowSend();
   const payjoinAllowed = supportsPayjoin(wallet);
   const payjoinUrl = getPayjoinUrl(wallet, route.params?.payjoinUrl);
   const { isVisible } = useKeyboard();
@@ -180,6 +195,25 @@ const SendDetails = () => {
     console.log('SendDetails: No precalc fees yet, using default networkTransactionFees.fastestFee:', defaultFee);
     return defaultFee;
   }, [customFee, selectedPresetFeeRate, feePrecalc, networkTransactionFees]);
+
+  useLayoutEffect(resetReplayChoice, [
+    resetReplayChoice,
+    wallet,
+    addresses,
+    utxos,
+    feeRate,
+    isTransactionReplaceable,
+    payjoinUrl,
+    transactionMemo,
+  ]);
+
+  useEffect(() => {
+    if (!standardSigning) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') resetReplayChoice();
+    });
+    return () => subscription.remove();
+  }, [standardSigning, resetReplayChoice]);
 
   useEffect(() => {
     // decode route params
@@ -270,7 +304,8 @@ const SendDetails = () => {
   useEffect(() => {
     // check if we have a suitable wallet
     const suitable = wallets.filter(w => w.chain === Chain.ONCHAIN && w.allowSend());
-    if (suitable.length === 0) {
+    const requestedWallet = routeParams.walletID ? wallets.find(w => w.getID() === routeParams.walletID) : undefined;
+    if (suitable.length === 0 && !(requestedWallet instanceof WatchOnlyWallet && requestedWallet.isStandardHardwareSigningUnavailable())) {
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
       presentAlert({
         title: loc.errors.error,
@@ -279,7 +314,7 @@ const SendDetails = () => {
       navigation.goBack();
       return;
     }
-    const newWallet = (routeParams.walletID && wallets.find(w => w.getID() === routeParams.walletID)) || suitable[0];
+    const newWallet = requestedWallet || suitable[0];
     setWallet(newWallet);
     selectWalletNetwork(newWallet);
     setParams({
@@ -293,7 +328,7 @@ const SendDetails = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!wallet) return;
+    if (!wallet || standardHardwareUnavailable) return;
     let active = true;
     const key = NetworkTransactionFee.StorageKey + (isBtcWallet(wallet) ? ':BTC' : '');
     setNetworkTransactionFees(new NetworkTransactionFee());
@@ -315,7 +350,7 @@ const SendDetails = () => {
     return () => {
       active = false;
     };
-  }, [wallet]);
+  }, [wallet, standardHardwareUnavailable]);
 
   // change header and reset state on wallet change
   useEffect(() => {
@@ -326,7 +361,6 @@ const SendDetails = () => {
     const currentId = wallet.getID();
     const walletActuallyChanged = prevId !== null && prevId !== currentId;
     if (walletActuallyChanged) {
-      signingScreenVisit.current++;
       setAddresses(recipients =>
         recipients.map(recipient =>
           recipient.usdcEntry || recipient.usdcRefreshing
@@ -355,6 +389,7 @@ const SendDetails = () => {
           : undefined,
     });
     prevWalletIdForCoinResetRef.current = currentId;
+    if (standardHardwareUnavailable) return;
 
     wallet
       .fetchUtxo()
@@ -362,11 +397,11 @@ const SendDetails = () => {
         setDumb(v => !v);
       })
       .catch(e => console.log('fetchUtxo error', e));
-  }, [wallet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wallet, standardHardwareUnavailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // recalc fees in effect so we don't block render
   useEffect(() => {
-    if (!wallet) return; // wait for it
+    if (!wallet || standardHardwareUnavailable) return;
     const fees = networkTransactionFees;
     const requestedSatPerByte = Number(feeRate);
     const m = new Measure('getUtxo');
@@ -464,17 +499,15 @@ const SendDetails = () => {
 
     setParams({ frozenBalance: frozen });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallet, networkTransactionFees, utxos, addresses, feeRate, dumb]);
+  }, [wallet, standardHardwareUnavailable, networkTransactionFees, utxos, addresses, feeRate, dumb]);
 
   // we need to re-calculate fees if user opens-closes coin control
   useFocusEffect(
     useCallback(() => {
       setIsLoading(false);
       setDumb(v => !v);
-      return () => {
-        signingScreenVisit.current++;
-      };
-    }, []),
+      return resetReplayChoice;
+    }, [resetReplayChoice]),
   );
 
   const handleLayout = (event: any) => {
@@ -596,8 +629,10 @@ const SendDetails = () => {
     [setParams, wallet],
   );
 
-  const createTransaction = async (skipReplayCheck = false) => {
+  const createTransaction = async () => {
     assert(wallet, 'Internal error: wallet is not set');
+    const skipReplayCheck = standardSigning && replayOverrideVisit === signingScreenVisit.current;
+    resetReplayChoice();
     const visit = signingScreenVisit.current;
     Keyboard.dismiss();
     setIsLoading(true);
@@ -1307,6 +1342,7 @@ const SendDetails = () => {
 
   const headerRightActions = useCallback(() => {
     if (!wallet) return [];
+    if (standardHardwareUnavailable) return [[CommonToolTipActions.CoinControl]];
 
     const walletActions: Action[][] = [];
 
@@ -1382,7 +1418,7 @@ const SendDetails = () => {
     walletActions.push(specificWalletActions);
 
     return walletActions;
-  }, [addresses, isEditable, wallet, isTransactionReplaceable]);
+  }, [addresses, isEditable, wallet, isTransactionReplaceable, standardHardwareUnavailable]);
 
   const headerRightActionGroups = useMemo(() => headerRightActions(), [headerRightActions]);
 
@@ -1511,24 +1547,30 @@ const SendDetails = () => {
         {isLoading ? (
           <ActivityIndicator />
         ) : (
-          <Button
-            onPress={() => createTransaction()}
-            disabled={isDisabled}
-            title={loc.send.details_next}
-            testID="CreateTransactionButton"
-          />
+          <View style={standardSigning ? styles.compactNext : undefined}>
+            <Button onPress={createTransaction} disabled={isDisabled} title={loc.send.details_next} testID="CreateTransactionButton" />
+          </View>
         )}
-        {!isLoading &&
-          wallet?.type === WatchOnlyWallet.type &&
-          wallet instanceof WatchOnlyWallet &&
-          wallet.getHardwareSigningMode() === 'standard' && (
-            <Button
-              title="Disable XBT-only protection for this send"
-              testID="SkipReplayCheckOnce"
-              disabled={isDisabled}
-              onPress={() => createTransaction(true)}
+        {!isLoading && standardSigning && (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel={replayOverrideLabel}
+            accessibilityState={{
+              checked: replayOverrideVisit === signingScreenVisit.current,
+            }}
+            testID="SkipReplayCheckOnce"
+            style={styles.replayChoice}
+            onPress={() => setReplayOverrideVisit(current => (current === signingScreenVisit.current ? null : signingScreenVisit.current))}
+          >
+            <Icon
+              type="material"
+              name={replayOverrideVisit === signingScreenVisit.current ? 'check-box' : 'check-box-outline-blank'}
+              size={22}
+              color={colors.foregroundColor}
             />
-          )}
+            <BlueText style={styles.replayLabel}>{replayOverrideLabel}</BlueText>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -1763,6 +1805,32 @@ const SendDetails = () => {
     index,
   });
 
+  if (!wallet) return null;
+
+  if (standardHardwareUnavailable) {
+    const canSelectWallet = isEditable && wallets.some(w => w.chain === Chain.ONCHAIN && w.allowSend());
+    return (
+      <SafeArea style={[styles.root, stylesHook.root]} ignoreTopInset>
+        <ScrollView contentContainerStyle={[styles.createButton, styles.unavailableSigning]}>
+          <BlueText>{STANDARD_HARDWARE_UNAVAILABLE_MESSAGE}</BlueText>
+          <Button title={loc.cc.header} onPress={handleCoinControl} />
+          {canSelectWallet && (
+            <Button
+              title={loc.wallets.select_wallet}
+              onPress={() =>
+                navigation.navigate('SelectWallet', {
+                  chainType: Chain.ONCHAIN,
+                  onChainRequireSend: true,
+                  selectedWalletID: wallet.getID(),
+                })
+              }
+            />
+          )}
+        </ScrollView>
+      </SafeArea>
+    );
+  }
+
   return (
     <SafeArea style={[styles.root, stylesHook.root]} ignoreTopInset>
       <ScrollView
@@ -1879,6 +1947,26 @@ const styles = StyleSheet.create({
     left: 8,
     bottom: 0,
     right: 8,
+  },
+  unavailableSigning: {
+    gap: 12,
+  },
+  compactNext: {
+    alignSelf: 'center',
+    width: '30%',
+    minWidth: 112,
+  },
+  replayChoice: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    minHeight: 44,
+    marginTop: 8,
+  },
+  replayLabel: {
+    flexShrink: 1,
+    fontSize: 14,
   },
   createButton: {
     marginVertical: 16,

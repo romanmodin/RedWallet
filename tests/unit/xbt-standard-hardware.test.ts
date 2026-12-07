@@ -10,6 +10,7 @@ import { verifyStandardHardwareFunding, assertStandardHardwareResult } from '../
 jest.mock('../../class/xbt/separation-service', () => ({ verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()) }));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
+  STANDARD_HARDWARE_RELEASE_ENABLED: true,
   assertStandardHardwareReleased: jest.fn(),
 }));
 
@@ -200,7 +201,7 @@ it('ignores late proof results after the wallet or signing mode changes', async 
 it('keeps the default host build closed to standard signing', () => {
   const production = jest.requireActual('../../class/xbt/standard-hardware');
   expect(production.STANDARD_HARDWARE_RELEASE_ENABLED).toBe(false);
-  expect(() => production.assertStandardHardwareReleased()).toThrow('coin separation');
+  expect(() => production.assertStandardHardwareReleased()).toThrow(production.STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
 });
 
 it('cannot treat a Unified witness as proof of a chain-exclusive txid', () => {

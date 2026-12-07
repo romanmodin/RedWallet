@@ -6,6 +6,8 @@ import { parseVerifiedParentTransaction } from './verified-transaction';
 
 import { STANDARD_HARDWARE_RELEASE_ENABLED } from './standard-hardware-platform';
 export { STANDARD_HARDWARE_RELEASE_ENABLED };
+export const STANDARD_HARDWARE_UNAVAILABLE_MESSAGE =
+  'Standard Keystone signing requires the internal iPhone build of RedWallet. You can still use Coin Control here.';
 
 export type FundingInput = {
   txid: string;
@@ -42,7 +44,7 @@ export type FundingProof = {
   parents: Record<string, string>;
 };
 export function assertStandardHardwareReleased(): void {
-  if (!STANDARD_HARDWARE_RELEASE_ENABLED) throw new Error('Standard hardware signing is unavailable until coin separation can be verified');
+  if (!STANDARD_HARDWARE_RELEASE_ENABLED) throw new Error(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
 }
 const ACTIVATION = 961640;
 const MAX_INPUTS = 64;

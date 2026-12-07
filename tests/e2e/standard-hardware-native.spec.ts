@@ -305,6 +305,8 @@ suite('Standard hardware iOS qualification', () => {
 
         step('exporting this send only after explicit replay opt-out');
         await tapAfterTransition(() => element(by.id('SkipReplayCheckOnce')).tap());
+        await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
+        await tapAfterTransition(() => element(by.id('CreateTransactionButton')).tap());
         await confirmDialog('Disable XBT-only protection for this send?', false);
         await waitFor(element(by.text('Disable XBT-only protection for this send?')))
           .not.toExist()
@@ -317,6 +319,8 @@ suite('Standard hardware iOS qualification', () => {
         observed.oneSendOverrideCancelledBeforeExport = true;
         const proofReads = fixture.explorerRequests.length;
         await tapAfterTransition(() => element(by.id('SkipReplayCheckOnce')).tap());
+        await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
+        await tapAfterTransition(() => element(by.id('CreateTransactionButton')).tap());
         await confirmDialog('Disable XBT-only protection for this send?', true);
         await waitForId('StandardHardwareSigningNotice', 60000);
         await waitForText('XBT-only protection is off for this send. This payment could also be replayed on the SHA-256 chain.');
