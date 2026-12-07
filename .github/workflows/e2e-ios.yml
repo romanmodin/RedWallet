@@ -185,6 +185,7 @@ jobs:
               -sdk iphonesimulator \
               -destination 'generic/platform=iOS Simulator' \
               -derivedDataPath build \
+              'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) REDWALLET_PRICE_E2E' \
               CLANG_ENABLE_EXPLICIT_MODULES=NO \
               SWIFT_ENABLE_EXPLICIT_MODULES=NO \
               build

@@ -12,6 +12,9 @@ class AppDelegate: RCTAppDelegate, UNUserNotificationCenterDelegate {
 
     override func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         clearFilesIfNeeded()
+        #if REDWALLET_PRICE_E2E && targetEnvironment(simulator)
+        preparePriceMigrationTest()
+        #endif
         
         // Fix app group UserDefaults initialization
         userDefaultsGroup = UserDefaults.standard
@@ -55,6 +58,33 @@ class AppDelegate: RCTAppDelegate, UNUserNotificationCenterDelegate {
 
         return result
     }
+
+    #if REDWALLET_PRICE_E2E && targetEnvironment(simulator)
+    // Take the snapshot before React Native can refresh the quote on this launch.
+    private func preparePriceMigrationTest() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-redwalletPriceFixture"),
+              index + 1 < arguments.count else { return }
+        let mode = arguments[index + 1]
+        guard mode == "seed" || mode == "read" else { return }
+        guard let defaults = UserDefaults(suiteName: UserDefaultsGroupKey.GroupName.rawValue) else {
+            preconditionFailure("Price test could not open the shared defaults suite")
+        }
+        let key = "xbtDisplayPrice.v1"
+        if mode == "seed" {
+            let archived = #"{"source":"neoxex","currency":"USDC","pricePerXbt":"199","updatedAt":1700000000000,"fetchedAt":1700000000000}"#
+            defaults.set(archived, forKey: key)
+            defaults.set("1", forKey: "electrum_disabled")
+        }
+        let snapshot = defaults.string(forKey: key) ?? "null"
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("price-fixture-\(mode).json")
+        do {
+            try Data(snapshot.utf8).write(to: target, options: .atomic)
+        } catch {
+            preconditionFailure("Price test could not write \(mode) snapshot: \(error)")
+        }
+    }
+    #endif
 
     override func sourceURL(for bridge: RCTBridge) -> URL? {
         return bundleURL()
