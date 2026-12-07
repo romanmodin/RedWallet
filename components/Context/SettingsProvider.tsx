@@ -87,7 +87,7 @@ export const getTotalBalancePreferredUnit = async (): Promise<BitcoinUnit> => {
 
 interface SettingsContextType {
   btcUsdcPriceQuote: BtcUsdcPriceQuote | null;
-  refreshNeoxexBtcPriceQuote: () => Promise<void>;
+  refreshCoinbaseBtcPriceQuote: () => Promise<void>;
   xbtPriceQuote: XbtPriceQuote | null;
   saveManualXbtPriceQuote: (price: string, currency: string) => Promise<void>;
   clearXbtPriceQuote: () => Promise<void>;
@@ -125,7 +125,7 @@ interface SettingsContextType {
 
 const defaultSettingsContext: SettingsContextType = {
   btcUsdcPriceQuote: null,
-  refreshNeoxexBtcPriceQuote: async () => {},
+  refreshCoinbaseBtcPriceQuote: async () => {},
   xbtPriceQuote: null,
   saveManualXbtPriceQuote: async () => {},
   clearXbtPriceQuote: async () => {},
@@ -184,7 +184,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.m
   const [isElectrumDisabled, setIsElectrumDisabled] = useState<boolean>(true);
 
   const { walletsInitialized, wallets } = useStorage();
-  const { btcUsdcPriceQuote, refreshNeoxexBtcPriceQuote } = useBtcDisplayPrice(walletsInitialized && wallets.some(isBtcWallet));
+  const { btcUsdcPriceQuote, refreshCoinbaseBtcPriceQuote } = useBtcDisplayPrice(walletsInitialized && wallets.some(isBtcWallet));
 
   useEffect(() => {
     const loadSettings = async () => {
@@ -398,7 +398,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.m
   const value = useMemo(
     () => ({
       btcUsdcPriceQuote,
-      refreshNeoxexBtcPriceQuote,
+      refreshCoinbaseBtcPriceQuote,
       xbtPriceQuote,
       saveManualXbtPriceQuote,
       clearXbtPriceQuote,
@@ -435,7 +435,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = React.m
     }),
     [
       btcUsdcPriceQuote,
-      refreshNeoxexBtcPriceQuote,
+      refreshCoinbaseBtcPriceQuote,
       xbtPriceQuote,
       saveManualXbtPriceQuote,
       clearXbtPriceQuote,

@@ -2,7 +2,7 @@ import { sendSatsToUsdc, toSendUsdcQuote, usdcToSendSats, validateUsdcSendRecipi
 import { BitcoinUnit } from '../../models/bitcoinUnits';
 const now = 1800000000000;
 const btc = {
-  source: 'neoxex' as const,
+  source: 'coinbase' as const,
   pair: 'BTC_USDC' as const,
   currency: 'USDC' as const,
   pricePerBtc: '73300',
@@ -46,6 +46,7 @@ test('reject stale, future, missing timestamps and invalid prices', () => {
     { updatedAt: 0 },
     { fetchedAt: NaN },
     { pair: 'XBT_USDC' },
+    { source: 'neoxex' },
     { pricePerCoin: '0' },
     { pricePerCoin: '1e3' },
     { pricePerCoin: '1000000000001' },

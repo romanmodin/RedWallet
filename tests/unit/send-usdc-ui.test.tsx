@@ -4,7 +4,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import SendAmountInput from '../../components/SendAmountInput';
 import { BitcoinUnit } from '../../models/bitcoinUnits';
 import { SendAsset, UsdcSendEntry, validateUsdcSendRecipient } from '../../blue_modules/send-usdc';
-import { fetchNeoxexBtcPrice, fetchNonkycPrice } from '../../blue_modules/neoxex-price';
+import { fetchCoinbaseBtcPrice, fetchNonkycPrice } from '../../blue_modules/neoxex-price';
 
 const NOW = 1800000000000;
 let mockBtc: any;
@@ -20,7 +20,7 @@ jest.mock('../../hooks/context/useSettings', () => ({
   useSettings: () => ({ btcUsdcPriceQuote: mockBtc, xbtPriceQuote: mockXbt }),
 }));
 jest.mock('../../blue_modules/neoxex-price', () => ({
-  fetchNeoxexBtcPrice: jest.fn(),
+  fetchCoinbaseBtcPrice: jest.fn(),
   fetchNonkycPrice: jest.fn(),
 }));
 jest.mock('../../components/themes', () => {
@@ -73,7 +73,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockBtc = {
-    source: 'neoxex',
+    source: 'coinbase',
     pair: 'BTC_USDC',
     currency: 'USDC',
     pricePerBtc: '73300',
@@ -88,7 +88,7 @@ beforeEach(() => {
     updatedAt: NOW,
     fetchedAt: NOW,
   };
-  jest.mocked(fetchNeoxexBtcPrice).mockReset();
+  jest.mocked(fetchCoinbaseBtcPrice).mockReset();
   jest.mocked(fetchNonkycPrice).mockReset();
 });
 afterEach(() => jest.restoreAllMocks());
@@ -131,7 +131,7 @@ test('background quote changes do not silently reprice an entered amount', () =>
 });
 test('explicit refresh uses the current rate and review is blocked until it finishes', async () => {
   let finish: (value: any) => void = () => {};
-  jest.mocked(fetchNeoxexBtcPrice).mockImplementation(
+  jest.mocked(fetchCoinbaseBtcPrice).mockImplementation(
     () =>
       new Promise(resolve => {
         finish = resolve;
@@ -179,7 +179,7 @@ test('read-only amount cannot rotate or change its conversion', () => {
 
 test.each(['disabled', 'unmounted'])('late refresh cannot change an amount after its input is %s', async mode => {
   let finish: (value: any) => void = () => {};
-  jest.mocked(fetchNeoxexBtcPrice).mockImplementation(
+  jest.mocked(fetchCoinbaseBtcPrice).mockImplementation(
     () =>
       new Promise(resolve => {
         finish = resolve;
