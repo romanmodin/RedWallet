@@ -743,10 +743,11 @@ const SendDetails = () => {
         setIsLoading(false);
         return;
       }
-      if (enrollmentMode && wallet instanceof WatchOnlyWallet) {
-        await wallet.enableProtectedHardwareSigning(enrollmentMode, () => saveToDisk(false, true));
-      }
-      await createPsbtTransaction(visit, skipReplayCheck);
+      const assertEnrollmentCurrent =
+        enrollmentMode && wallet instanceof WatchOnlyWallet
+          ? await wallet.enableProtectedHardwareSigning(enrollmentMode, () => saveToDisk(false, true))
+          : undefined;
+      await createPsbtTransaction(visit, skipReplayCheck, assertEnrollmentCurrent);
     } catch (Err: any) {
       setIsLoading(false);
       presentAlert({ title: loc.errors.error, message: Err.message });
@@ -761,13 +762,14 @@ const SendDetails = () => {
     });
   }, [navigation, wallet]);
 
-  const createPsbtTransaction = async (visit: number, skipReplayCheck: boolean) => {
+  const createPsbtTransaction = async (visit: number, skipReplayCheck: boolean, assertEnrollmentCurrent?: () => void) => {
     if (!wallet) return;
     const change = await getChangeAddressAsync();
     if (signingScreenVisit.current !== visit || !navigation.isFocused()) {
       setIsLoading(false);
       return;
     }
+    assertEnrollmentCurrent?.();
     assert(change, 'Could not get change address');
     const requestedSatPerByte = Number(feeRate);
 

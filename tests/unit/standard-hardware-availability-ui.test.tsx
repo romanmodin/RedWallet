@@ -338,3 +338,35 @@ test.each([
     mockRoute.params = originalParams;
   }
 });
+
+test('a settings edit during change-address lookup stops the previously confirmed enrollment from sending', async () => {
+  mockEligible = true;
+  mockOneSend = true;
+  const wallet = savedWallet('standard');
+  wallet.xbt_signer_enabled = false;
+  jest.spyOn(wallet, 'getBalance').mockReturnValue(200000);
+  jest.spyOn(wallet, 'isAddressValid').mockReturnValue(true);
+  jest.spyOn(wallet, 'getChangeAddressAsync').mockImplementation(async () => {
+    wallet.setHardwareSigningMode('unified');
+    return 'synthetic-change';
+  });
+  const unified = jest.spyOn(wallet, 'createTransaction');
+  const standard = jest.spyOn(wallet, 'createStandardHardwareSend');
+  const originalParams = mockRoute.params;
+  mockRoute.params = { ...originalParams, ...{ addRecipientParams: { address: 'synthetic-recipient', amount: '0.001' } } };
+  try {
+    const view = render(<SendDetails />);
+    await act(async () => {});
+    jest.mocked(confirm).mockResolvedValueOnce(true);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('CreateTransactionButton'));
+    });
+    expect(confirm).toHaveBeenCalledWith(loc.send.standard_enroll_title, loc.send.standard_enroll_body);
+    expect(wallet.getHardwareSigningMode()).toBe('unified');
+    expect(standard).not.toHaveBeenCalled();
+    expect(unified).not.toHaveBeenCalled();
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+  } finally {
+    mockRoute.params = originalParams;
+  }
+});

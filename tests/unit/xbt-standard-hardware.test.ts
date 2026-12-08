@@ -77,6 +77,22 @@ it('enrolls only the confirmed protected mode and restores the disabled Standard
   expect(watch.allowSend()).toBe(true);
 });
 
+it('discards a confirmed enrollment when a newer hardware setting wins during a successful save', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  let finishSave!: () => void;
+  const pendingSave = new Promise<void>(resolve => {
+    finishSave = resolve;
+  });
+  const enrollment = watch.enableProtectedHardwareSigning('standard', () => pendingSave);
+  watch.setHardwareSigningMode('unified');
+  finishSave();
+  await expect(enrollment).rejects.toThrow('Signing mode changed');
+  expect(watch.getHardwareSigningMode()).toBe('unified');
+  expect(watch.allowSend()).toBe(true);
+});
+
 it('verifies cryptographic Unified funding rather than a flag alone', async () => {
   const f = fixture();
   await expect(verifyStandardHardwareFunding(f.coins, f.source)).resolves.toHaveProperty('parents');

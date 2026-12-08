@@ -132,6 +132,11 @@ export class WatchOnlyWallet extends LegacyWallet {
       }
       throw error;
     }
+    const assertEnrollmentCurrent = () => {
+      if (revision !== hardwareSettingsRevision.get(this)) throw new Error('Signing mode changed; review again');
+    };
+    assertEnrollmentCurrent();
+    return assertEnrollmentCurrent;
   }
 
   async prepareStandardHardwareSigning(inputs: FundingInput[]) {
