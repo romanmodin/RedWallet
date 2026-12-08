@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import * as bitcoin from 'bitcoinjs-lib';
 import { CryptoPSBT } from '@keystonehq/bc-ur-registry';
@@ -31,6 +31,7 @@ import {
 import { launchNativeClean } from './launch-native-clean';
 import { StandardHardwareNativeFixture, PUBLIC_WATCH_ACCOUNT, PUBLIC_RECIPIENT } from '../native/standard-hardware-fixture';
 import english from '../../loc/en.json';
+import keystone from '../fixtures/keystone3-btc-crypto-account.json';
 import { XBT_ELECTRUM_PRESETS } from '../../class/xbt/electrum-presets';
 import { runWithNativeReceipt } from '../native/native-test-receipt';
 import { settleIosHostKeyboard } from './tls-host-keyboard';
@@ -39,6 +40,7 @@ import { eventually } from '../native/knots-fulcrum-harness';
 
 const enabled = process.env.REDWALLET_STANDARD_NATIVE === '1';
 const suite = enabled ? describe : describe.skip;
+const standardScope = process.env.REDWALLET_SIGNING_SCOPE === 'standard';
 const artifacts = path.resolve('artifacts/standard-hardware-native');
 const step = (label: string) => console.info('[standard-native] ' + label);
 const hostField = (value = XBT_ELECTRUM_PRESETS[0].host) =>
@@ -77,6 +79,11 @@ async function prepare() {
   await confirmDialog('Confirm XBT payment', true);
 }
 
+function qrParts(value: bitcoin.Psbt) {
+  const encoder = new CryptoPSBT(Buffer.from(value.toBuffer())).toUREncoder(175);
+  return Array.from({ length: encoder.fragmentsLength }, () => encoder.nextPart().toUpperCase());
+}
+
 async function injectFragment(part: string) {
   await waitForId('ScanQrBackdoorButton');
   for (let i = 0; i < 6; i++) await element(by.id('ScanQrBackdoorButton')).tap();
@@ -90,8 +97,187 @@ async function injectFragment(part: string) {
     .withTimeout(10000);
 }
 
+async function startFixtureSend() {
+  await waitForId('SendButton');
+  await element(by.id('SendButton')).tap();
+  await waitForId('AddressInput');
+  await element(by.id('AddressInput')).typeText(PUBLIC_RECIPIENT + '\n');
+  await waitForKeyboardToClose();
+  await element(by.id('BitcoinAmountInput')).replaceText('0.001\n');
+  await waitForKeyboardToClose();
+  await setCustomFeeRate(2);
+}
+
+async function exerciseOneSend(fixture: StandardHardwareNativeFixture, observed: Record<string, unknown>) {
+  // Start from the imported account defaults. No protected-mode or hardware-support toggle.
+  fixture.proof = 'unavailable';
+  await waitForId('WalletDetails');
+  await element(by.id('WalletDetails')).tap();
+  await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
+  await waitForSwitchValue('XbtExternalSignerSwitch', false);
+  await nativeExpect(element(by.id('XbtStandardHardwareSwitch'))).not.toExist();
+  observed.freshAccountHardwareSigningOff = true;
+  await goBack();
+  await startFixtureSend();
+  const proofReads = fixture.explorerRequests.length;
+  const once = element(by.id('SkipReplayCheckOnce'));
+  const next = element(by.id('CreateTransactionButton'));
+  const confirmOnce = 'Disable XBT-only protection for this send?';
+  await waitFor(once).toBeVisible().withTimeout(15000);
+  copyFileSync(await device.takeScreenshot('one-send-control'), path.join(artifacts, 'one-send-control.png'));
+  await tapAfterTransition(() => once.tap());
+  await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
+  await tapAfterTransition(() => next.tap());
+  await confirmDialog(confirmOnce, false);
+  await waitForId('SkipReplayCheckOnce');
+  await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
+  assert.deepEqual(fixture.transport.broadcasts, []);
+  observed.oneSendCancelled = true;
+
+  await tapAfterTransition(() => once.tap());
+  await tapAfterTransition(() => next.tap());
+  await confirmDialog(confirmOnce, true);
+  await waitForId('StandardHardwareSigningNotice', 60000);
+  await waitForText('XBT-only protection is off for this send. This payment could also be replayed on the SHA-256 chain.');
+  const request = await copyUnsignedRequest();
+  const signed = fixture.signLargerStandard(request);
+  observed.ordinaryRequestSighashes = request.data.inputs.map(input => input.sighashType);
+
+  await element(by.id('PsbtWithHardwareScrollView')).scrollTo('top');
+  await visible('PsbtTxScanButton', 'PsbtWithHardwareScrollView');
+  await element(by.id('PsbtTxScanButton')).tap();
+  const parts = qrParts(signed);
+  assert(parts.length > 1);
+  for (const part of parts.reverse()) await injectFragment(part);
+  await waitForId('SignedTransactionHex', 60000);
+  const returned = await text('SignedTransactionHex');
+  const expected = signed.clone().finalizeAllInputs().extractTransaction();
+  assert.equal(returned, expected.toHex());
+  assert.equal(expected.ins[0].witness[0].at(-1), bitcoin.Transaction.SIGHASH_ALL);
+  assert.equal(fixture.explorerRequests.length, proofReads);
+  assert.deepEqual(fixture.transport.broadcasts, []);
+  observed.standardSignatureReturned = true;
+  await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
+  await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
+  await waitForId('SendSuccessDone', 60000);
+  assert.deepEqual(fixture.transport.broadcasts, [returned]);
+  assert((await fixture.knots.rpc('getrawmempool')).includes(expected.getId()));
+  assert.equal(fixture.explorerRequests.length, proofReads);
+  observed.disposableXbtMempoolTxid = expected.getId();
+  observed.oneSendExplorerReads = fixture.explorerRequests.length - proofReads;
+  observed.broadcastCount = fixture.transport.broadcasts.length;
+  copyFileSync(await device.takeScreenshot('one-send-success'), path.join(artifacts, 'one-send-success.png'));
+
+  // Start a new send from the normal wallet screen after the completed payment.
+  await tapAfterTransition(() => element(by.id('SendSuccessDone')).tap());
+  await waitForId('WalletTransactionsList');
+  await element(by.id('WalletTransactionsList')).swipe('down', 'slow', 0.75, 0.5, 0.3);
+  await startFixtureSend();
+  await tapAfterTransition(() => next.tap());
+  await confirmDialog('Use XBT Unified signing?', true);
+  await waitForId('TextHelperForPSBT', 60000);
+  await nativeExpect(element(by.id('StandardHardwareSigningNotice'))).not.toExist();
+  const protectedRequest = await copyUnsignedRequest();
+  assert(protectedRequest.inputCount > 0 && protectedRequest.data.inputs.every(input => input.sighashType === 0x21));
+  assert(protectedRequest.txOutputs.some(out => out.address === PUBLIC_RECIPIENT && out.value === 100000n));
+  assert.deepEqual(fixture.transport.broadcasts, [returned]);
+  observed.nextSendSighashes = protectedRequest.data.inputs.map(input => input.sighashType);
+  observed.nextSendProtectionRestored = true;
+}
+
+async function exerciseOfflineTool(fixture: StandardHardwareNativeFixture, observed: Record<string, unknown>) {
+  step('checking offline signing through rendered QR pixels and returned fragments');
+  await visible('Tools', 'SettingsRoot');
+  await element(by.id('Tools')).tap();
+  await waitForId('HardwareSigningCheckTool');
+  await element(by.id('HardwareSigningCheckTool')).tap();
+  await waitForId('HardwareCheckScanAccount');
+  // Disposable public vector only, held by the host and never imported as a seed.
+  const offlineMaster = BIP32Factory(ecc).fromSeed(Buffer.alloc(32, 1));
+  const offlinePath = "m/84'/0'/0'";
+  const offlineNode = offlineMaster.derivePath(offlinePath);
+  const offlineAccount = {
+    fingerprint: Buffer.from(offlineMaster.fingerprint).toString('hex'),
+    accountPath: offlinePath,
+    xpub: offlineNode.neutered().toBase58(),
+  };
+  await element(by.id('HardwareCheckScanAccount')).tap();
+  await injectFragment(JSON.stringify(offlineAccount));
+  observed.offlineAccountInputExact = true;
+  await nativeExpect(element(by.id('HardwareCheckError'))).not.toExist();
+  await visible('HardwareCheckShowRequest', 'HardwareSigningCheck');
+  await element(by.id('HardwareCheckShowRequest')).tap();
+  // The noninteractive wrapper reports invisible even with its entire QR
+  // on screen (run 44005700815). Judge visibility by decoding actual pixels,
+  // not the wrapper's hit-testing/visibility heuristic.
+  await waitFor(element(by.id('HardwareCheckRequest')))
+    .toExist()
+    .withTimeout(30000);
+  await element(by.id('HardwareSigningCheck')).scrollTo('bottom');
+  const rendered = await captureRenderedPsbt(name => device.takeScreenshot(name), {
+    showControls: async () => {
+      // The controls mount below the QR inside the same ScrollView, so they
+      // are off-screen until the content grows and the view is scrolled again.
+      await element(by.id('DynamicCode')).tap();
+      const toggle = element(by.id('DynamicQRStopStart'));
+      let toggleVisible = false;
+      await eventually(async () => {
+        const attrs = (await toggle.getAttributes()) as { label?: string; visible?: boolean };
+        toggleVisible = attrs.visible === true;
+        return attrs.label === english.send.dynamic_stop;
+      });
+      if (!toggleVisible) {
+        await waitFor(toggle).toBeVisible().whileElement(by.id('HardwareSigningCheck')).scroll(150, 'down', 0.95, 0.5);
+      }
+    },
+    stop: async () => {
+      // Tap Stop exactly once, then confirm the button now reads "Start".
+      await element(by.id('DynamicQRStopStart')).tap();
+      await waitFor(element(by.text('Start')))
+        .toExist()
+        .withTimeout(5000);
+    },
+    next: async () => {
+      await element(by.id('DynamicQRNext')).tap();
+    },
+    label: async () => {
+      const attrs = (await element(by.id('DynamicQRFragmentLabel')).getAttributes()) as { text?: string; label?: string };
+      return attrs.text ?? attrs.label ?? '';
+    },
+  });
+  assert.equal(rendered.psbt.toHex(), createHardwareSigningFixture(offlineAccount, 'send').request.toHex());
+  assert.equal(rendered.psbt.inputCount, 3);
+  observed.offlineQrPixelDecode = true;
+  observed.offlineQrScreenshotCount = rendered.images;
+  // An unsigned return must show failure before the real signature is tried.
+  await visible('HardwareCheckScanSignature', 'HardwareSigningCheck');
+  await element(by.id('HardwareCheckScanSignature')).tap();
+  await injectFragment(rendered.psbt.toBase64());
+  await waitForId('HardwareCheckFailed');
+  await nativeExpect(element(by.id('HardwareCheckPassed'))).not.toExist();
+  observed.offlineUnsignedReturnRejected = true;
+  const offlineSigned = rendered.psbt.clone();
+  offlineSigned.txInputs.forEach((_, index) => offlineSigned.signInput(index, offlineNode.derive(0).derive(index)));
+  const offlineEncoder = new CryptoPSBT(Buffer.from(offlineSigned.toBuffer())).toUREncoder(175);
+  const offlineParts = Array.from({ length: offlineEncoder.fragmentsLength }, () => offlineEncoder.nextPart().toUpperCase());
+  await visible('HardwareCheckScanSignature', 'HardwareSigningCheck');
+  await element(by.id('HardwareCheckScanSignature')).tap();
+  for (const part of offlineParts.reverse()) await injectFragment(part);
+  await waitForId('HardwareCheckPassed');
+  await nativeExpect(element(by.id('HardwareCheckFailed'))).not.toExist();
+  assert.deepEqual(fixture.transport.broadcasts, []);
+  observed.offlineSigningCheckPassed = true;
+  observed.offlineInputsSigned = offlineSigned.inputCount;
+  await goBack();
+  await goBack();
+  await waitForId('SettingsRoot');
+}
+
 suite('Standard hardware iOS qualification', () => {
-  it('preserves watch-only origin, requires separation, and rechecks before one native TLS broadcast', async () => {
+  const caseName = standardScope
+    ? 'returns one ordinary Keystone signature and restores Unified protection on the next send'
+    : 'preserves watch-only origin, requires separation, and rechecks before one native TLS broadcast';
+  const qualify = async () => {
     assert.equal(device.getPlatform(), 'ios');
     const bin = process.env.REDWALLET_BACKEND_BIN;
     assert(bin && path.isAbsolute(bin), 'Explicit disposable backend directory required');
@@ -113,96 +299,21 @@ suite('Standard hardware iOS qualification', () => {
           permissions: { notifications: 'NO', camera: 'YES' },
         });
         await device.disableSynchronization();
+        const app = execFileSync('xcrun', ['simctl', 'get_app_container', device.id, 'com.romanmodin.redwallet', 'app'], {
+          encoding: 'utf8',
+        }).trim();
+        const built = (key: string) =>
+          execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Info.plist')], { encoding: 'utf8' }).trim();
+        observed.installedScope = built('RedWalletKeystoneScope');
+        observed.installedSource = built('RedWalletQualificationSource');
+        assert.equal(observed.installedScope, standardScope ? 'standard' : 'internal-testing');
+        assert.equal(observed.installedSource, execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
         step('configuring real native TLS');
         await waitForWalletsList();
         await element(by.id('SettingsButton')).tap();
         await sleep(12000);
         await waitForId('SettingsRoot');
-        step('checking offline signing through rendered QR pixels and returned fragments');
-        await visible('Tools', 'SettingsRoot');
-        await element(by.id('Tools')).tap();
-        await waitForId('HardwareSigningCheckTool');
-        await element(by.id('HardwareSigningCheckTool')).tap();
-        await waitForId('HardwareCheckScanAccount');
-        // Disposable public vector only, held by the host and never imported as a seed.
-        const offlineMaster = BIP32Factory(ecc).fromSeed(Buffer.alloc(32, 1));
-        const offlinePath = "m/84'/0'/0'";
-        const offlineNode = offlineMaster.derivePath(offlinePath);
-        const offlineAccount = {
-          fingerprint: Buffer.from(offlineMaster.fingerprint).toString('hex'),
-          accountPath: offlinePath,
-          xpub: offlineNode.neutered().toBase58(),
-        };
-        await element(by.id('HardwareCheckScanAccount')).tap();
-        await injectFragment(JSON.stringify(offlineAccount));
-        observed.offlineAccountInputExact = true;
-        await nativeExpect(element(by.id('HardwareCheckError'))).not.toExist();
-        await visible('HardwareCheckShowRequest', 'HardwareSigningCheck');
-        await element(by.id('HardwareCheckShowRequest')).tap();
-        // The noninteractive wrapper reports invisible even with its entire QR
-        // on screen (run 44005700815). Judge visibility by decoding actual pixels,
-        // not the wrapper's hit-testing/visibility heuristic.
-        await waitFor(element(by.id('HardwareCheckRequest')))
-          .toExist()
-          .withTimeout(30000);
-        await element(by.id('HardwareSigningCheck')).scrollTo('bottom');
-        const rendered = await captureRenderedPsbt(name => device.takeScreenshot(name), {
-          showControls: async () => {
-            // The controls mount below the QR inside the same ScrollView, so they
-            // are off-screen until the content grows and the view is scrolled again.
-            await element(by.id('DynamicCode')).tap();
-            const toggle = element(by.id('DynamicQRStopStart'));
-            let toggleVisible = false;
-            await eventually(async () => {
-              const attrs = (await toggle.getAttributes()) as { label?: string; visible?: boolean };
-              toggleVisible = attrs.visible === true;
-              return attrs.label === english.send.dynamic_stop;
-            });
-            if (!toggleVisible) {
-              await waitFor(toggle).toBeVisible().whileElement(by.id('HardwareSigningCheck')).scroll(150, 'down', 0.95, 0.5);
-            }
-          },
-          stop: async () => {
-            // Tap Stop exactly once, then confirm the button now reads "Start".
-            await element(by.id('DynamicQRStopStart')).tap();
-            await waitFor(element(by.text('Start')))
-              .toExist()
-              .withTimeout(5000);
-          },
-          next: async () => {
-            await element(by.id('DynamicQRNext')).tap();
-          },
-          label: async () => {
-            const attrs = (await element(by.id('DynamicQRFragmentLabel')).getAttributes()) as { text?: string; label?: string };
-            return attrs.text ?? attrs.label ?? '';
-          },
-        });
-        assert.equal(rendered.psbt.toHex(), createHardwareSigningFixture(offlineAccount, 'send').request.toHex());
-        assert.equal(rendered.psbt.inputCount, 3);
-        observed.offlineQrPixelDecode = true;
-        observed.offlineQrScreenshotCount = rendered.images;
-        // An unsigned return must show failure before the real signature is tried.
-        await visible('HardwareCheckScanSignature', 'HardwareSigningCheck');
-        await element(by.id('HardwareCheckScanSignature')).tap();
-        await injectFragment(rendered.psbt.toBase64());
-        await waitForId('HardwareCheckFailed');
-        await nativeExpect(element(by.id('HardwareCheckPassed'))).not.toExist();
-        observed.offlineUnsignedReturnRejected = true;
-        const offlineSigned = rendered.psbt.clone();
-        offlineSigned.txInputs.forEach((_, index) => offlineSigned.signInput(index, offlineNode.derive(0).derive(index)));
-        const offlineEncoder = new CryptoPSBT(Buffer.from(offlineSigned.toBuffer())).toUREncoder(175);
-        const offlineParts = Array.from({ length: offlineEncoder.fragmentsLength }, () => offlineEncoder.nextPart().toUpperCase());
-        await visible('HardwareCheckScanSignature', 'HardwareSigningCheck');
-        await element(by.id('HardwareCheckScanSignature')).tap();
-        for (const part of offlineParts.reverse()) await injectFragment(part);
-        await waitForId('HardwareCheckPassed');
-        await nativeExpect(element(by.id('HardwareCheckFailed'))).not.toExist();
-        assert.deepEqual(fixture.transport.broadcasts, []);
-        observed.offlineSigningCheckPassed = true;
-        observed.offlineInputsSigned = offlineSigned.inputCount;
-        await goBack();
-        await goBack();
-        await waitForId('SettingsRoot');
+        if (!standardScope) await exerciseOfflineTool(fixture, observed);
         await visible('NetworkSettings', 'SettingsRoot');
         await element(by.id('NetworkSettings')).tap();
         await waitForId('ElectrumSettings');
@@ -244,6 +355,9 @@ suite('Standard hardware iOS qualification', () => {
         await waitForId('ImportWallet');
         await element(by.id('ImportWallet')).tap();
         await waitForId('MnemonicInput');
+        // The origin and public account are the published Keystone 3 firmware vector.
+        const nativeSegwit = keystone.accounts.find(item => item.path === "m/84'/0'/0'")!;
+        assert.equal(PUBLIC_WATCH_ACCOUNT, '[' + keystone.masterFingerprint.toLowerCase() + '/84h/0h/0h]' + nativeSegwit.xpub);
         await enterMnemonicText(PUBLIC_WATCH_ACCOUNT);
         await element(by.id('DoImport')).tap();
         await waitForText(
@@ -261,6 +375,10 @@ suite('Standard hardware iOS qualification', () => {
         assert((fixture.transport.counts['blockchain.scripthash.get_history'] || 0) > 0);
         assert(fixture.transport.tlsConnections > 0);
 
+        if (standardScope) {
+          await exerciseOneSend(fixture, observed);
+          return;
+        }
         step('checking opt-in cancellation and persistence');
         await openSettings();
         await waitForSwitchValue('XbtStandardHardwareSwitch', false);
@@ -288,14 +406,7 @@ suite('Standard hardware iOS qualification', () => {
         await goBack();
 
         step('blocking PSBT without conflicting spend proof');
-        await waitForId('SendButton');
-        await element(by.id('SendButton')).tap();
-        await waitForId('AddressInput');
-        await element(by.id('AddressInput')).typeText(PUBLIC_RECIPIENT + '\n');
-        await waitForKeyboardToClose();
-        await element(by.id('BitcoinAmountInput')).replaceText('0.001\n');
-        await waitForKeyboardToClose();
-        await setCustomFeeRate(2);
+        await startFixtureSend();
         await prepare();
         await waitForText('Coin separation could not be verified. Standard signing is blocked.', 60000);
         assert.equal(await dismissAlertByText('OK', 15000, false), true);
@@ -401,10 +512,6 @@ suite('Standard hardware iOS qualification', () => {
         observed.clipboardRoundTrip = true;
         // Inject real animated QR fragments through the existing scanner input.
         // This exercises assembly/navigation, not camera optics or device signing.
-        const qrParts = (value: bitcoin.Psbt) => {
-          const encoder = new CryptoPSBT(Buffer.from(value.toBuffer())).toUREncoder(175);
-          return Array.from({ length: encoder.fragmentsLength }, () => encoder.nextPart().toUpperCase());
-        };
         const parts = qrParts(signed);
         const abandonedParts = qrParts(request);
         assert(parts.length > 1 && abandonedParts.length > 1);
@@ -480,5 +587,6 @@ suite('Standard hardware iOS qualification', () => {
         );
       },
     });
-  }, 22 * 60 * 1000);
+  };
+  it(caseName, qualify, 22 * 60 * 1000);
 });

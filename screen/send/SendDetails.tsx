@@ -73,6 +73,7 @@ import ActionSheet from '../ActionSheet';
 import { isCancel, pickTransaction } from '../../blue_modules/fs';
 import { Measure } from '../../class/measure';
 import { isWatchOnlySegwitBech32 } from '../../util/isWatchOnlySegwitBech32';
+import { canOpenOnchainSend } from './canOpenOnchainSend';
 
 interface IPaymentDestinations {
   usdcEntry?: UsdcSendEntry;
@@ -92,7 +93,6 @@ export interface IFee {
 }
 type NavigationProps = NativeStackNavigationProp<SendDetailsStackParamList, 'SendDetails'>;
 type RouteProps = RouteProp<SendDetailsStackParamList, 'SendDetails'>;
-const replayOverrideLabel = 'Disable XBT-only replay protection for this transaction';
 
 const SendDetails = () => {
   const { wallets, sleep, txMetadata, saveToDisk } = useStorage();
@@ -127,12 +127,9 @@ const SendDetails = () => {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [wallet, setWallet] = useState<TWallet | null>(null);
-  const standardHardwareUnavailable = wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable();
-  const standardSigning =
-    wallet instanceof WatchOnlyWallet &&
-    wallet.type === WatchOnlyWallet.type &&
-    wallet.getHardwareSigningMode() === 'standard' &&
-    wallet.allowSend();
+  const oneSendAvailable = wallet instanceof WatchOnlyWallet && wallet.canUseStandardSignerOnce();
+  const standardHardwareUnavailable =
+    wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable() && !oneSendAvailable;
   const payjoinAllowed = supportsPayjoin(wallet);
   const payjoinUrl = getPayjoinUrl(wallet, route.params?.payjoinUrl);
   const { isVisible } = useKeyboard();
@@ -208,12 +205,12 @@ const SendDetails = () => {
   ]);
 
   useEffect(() => {
-    if (!standardSigning) return;
+    if (!oneSendAvailable) return;
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'background') resetReplayChoice();
     });
     return () => subscription.remove();
-  }, [standardSigning, resetReplayChoice]);
+  }, [oneSendAvailable, resetReplayChoice]);
 
   useEffect(() => {
     // decode route params
@@ -303,7 +300,7 @@ const SendDetails = () => {
 
   useEffect(() => {
     // check if we have a suitable wallet
-    const suitable = wallets.filter(w => w.chain === Chain.ONCHAIN && w.allowSend());
+    const suitable = wallets.filter(canOpenOnchainSend);
     const requestedWallet = routeParams.walletID ? wallets.find(w => w.getID() === routeParams.walletID) : undefined;
     if (suitable.length === 0 && !(requestedWallet instanceof WatchOnlyWallet && requestedWallet.isStandardHardwareSigningUnavailable())) {
       triggerHapticFeedback(HapticFeedbackTypes.NotificationError);
@@ -631,7 +628,7 @@ const SendDetails = () => {
 
   const createTransaction = async () => {
     assert(wallet, 'Internal error: wallet is not set');
-    const skipReplayCheck = standardSigning && replayOverrideVisit === signingScreenVisit.current;
+    const skipReplayCheck = oneSendAvailable && replayOverrideVisit === signingScreenVisit.current;
     resetReplayChoice();
     const visit = signingScreenVisit.current;
     Keyboard.dismiss();
@@ -722,18 +719,27 @@ const SendDetails = () => {
     }
 
     try {
-      if (
-        !(await (isBtcWallet(wallet)
-          ? confirm('Confirm BTC payment', 'BTC and XBT addresses look the same. Confirm that every recipient expects Bitcoin (BTC).')
-          : skipReplayCheck
-            ? confirm(
-                'Disable XBT-only protection for this send?',
-                'Confirm the recipient expects XBT. If these coins also exist on the SHA-256 chain, someone could replay this payment there. Your next send will use protection again.',
-              )
-            : confirmXbtPayment()))
-      ) {
+      const needsHardwareEnrollment = oneSendAvailable && wallet instanceof WatchOnlyWallet && !wallet.allowSend() && !skipReplayCheck;
+      let confirmed: boolean;
+      if (skipReplayCheck) {
+        confirmed = await confirm(loc.send.keystone_once_confirm, loc.send.keystone_once_risk);
+      } else if (needsHardwareEnrollment) {
+        confirmed = await confirm(loc.send.unified_enroll_title, loc.send.unified_enroll_body);
+      } else if (isBtcWallet(wallet)) {
+        confirmed = await confirm(
+          'Confirm BTC payment',
+          'BTC and XBT addresses look the same. Confirm that every recipient expects Bitcoin (BTC).',
+        );
+      } else {
+        confirmed = await confirmXbtPayment();
+      }
+
+      if (!confirmed || signingScreenVisit.current !== visit || !navigation.isFocused()) {
         setIsLoading(false);
         return;
+      }
+      if (needsHardwareEnrollment && wallet instanceof WatchOnlyWallet) {
+        await wallet.enableUnifiedHardwareSigning(() => saveToDisk(false, true));
       }
       await createPsbtTransaction(visit, skipReplayCheck);
     } catch (Err: any) {
@@ -753,6 +759,10 @@ const SendDetails = () => {
   const createPsbtTransaction = async (visit: number, skipReplayCheck: boolean) => {
     if (!wallet) return;
     const change = await getChangeAddressAsync();
+    if (signingScreenVisit.current !== visit || !navigation.isFocused()) {
+      setIsLoading(false);
+      return;
+    }
     assert(change, 'Could not get change address');
     const requestedSatPerByte = Number(feeRate);
 
@@ -784,7 +794,7 @@ const SendDetails = () => {
     // without forcing `HDSegwitBech32Wallet` i had a weird ts error, complaining about last argument (fp)
     const sequence = isTransactionReplaceable ? HDSegwitBech32Wallet.defaultRBFSequence : HDSegwitBech32Wallet.finalRBFSequence;
     const { tx, outputs, psbt, fee } =
-      wallet instanceof WatchOnlyWallet && wallet.getHardwareSigningMode() === 'standard'
+      wallet instanceof WatchOnlyWallet && (skipReplayCheck || wallet.getHardwareSigningMode() === 'standard')
         ? await wallet.createStandardHardwareSend(utxos, targets, requestedSatPerByte, change, sequence, {
             skipReplayCheck,
             isActive: () => signingScreenVisit.current === visit && navigation.isFocused(),
@@ -1547,14 +1557,21 @@ const SendDetails = () => {
         {isLoading ? (
           <ActivityIndicator />
         ) : (
-          <View style={standardSigning ? styles.compactNext : undefined}>
-            <Button onPress={createTransaction} disabled={isDisabled} title={loc.send.details_next} testID="CreateTransactionButton" />
+          <View style={oneSendAvailable ? styles.signingActions : undefined}>
+            <View style={oneSendAvailable ? styles.compactNext : undefined}>
+              <Button onPress={createTransaction} disabled={isDisabled} title={loc.send.details_next} testID="CreateTransactionButton" />
+            </View>
+            {oneSendAvailable && (
+              <Pressable accessibilityRole="button" onPress={handleCoinControl} style={styles.coinControl} testID="SendCoinControl">
+                <BlueText>{loc.cc.header}</BlueText>
+              </Pressable>
+            )}
           </View>
         )}
-        {!isLoading && standardSigning && (
+        {!isLoading && oneSendAvailable && (
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityLabel={replayOverrideLabel}
+            accessibilityLabel={loc.send.keystone_once_option}
             accessibilityState={{
               checked: replayOverrideVisit === signingScreenVisit.current,
             }}
@@ -1568,7 +1585,7 @@ const SendDetails = () => {
               size={22}
               color={colors.foregroundColor}
             />
-            <BlueText style={styles.replayLabel}>{replayOverrideLabel}</BlueText>
+            <BlueText style={styles.replayLabel}>{loc.send.keystone_once_option}</BlueText>
           </Pressable>
         )}
       </View>
@@ -1808,7 +1825,7 @@ const SendDetails = () => {
   if (!wallet) return null;
 
   if (standardHardwareUnavailable) {
-    const canSelectWallet = isEditable && wallets.some(w => w.chain === Chain.ONCHAIN && w.allowSend());
+    const canSelectWallet = isEditable && wallets.some(canOpenOnchainSend);
     return (
       <SafeArea style={[styles.root, stylesHook.root]} ignoreTopInset>
         <ScrollView contentContainerStyle={[styles.createButton, styles.unavailableSigning]}>
@@ -1950,6 +1967,17 @@ const styles = StyleSheet.create({
   },
   unavailableSigning: {
     gap: 12,
+  },
+  signingActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    flexWrap: 'wrap',
+  },
+  coinControl: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
   compactNext: {
     alignSelf: 'center',

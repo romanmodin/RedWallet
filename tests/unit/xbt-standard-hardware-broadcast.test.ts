@@ -1,6 +1,7 @@
 import * as bitcoin from 'bitcoinjs-lib';
 import { ECPairFactory } from 'ecpair';
 import Realm from 'realm';
+import keystoneAccount from '../fixtures/keystone3-btc-crypto-account.json';
 import ecc from '../../blue_modules/noble_ecc';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
@@ -17,9 +18,15 @@ jest.mock('react-native-default-preference', () => ({
     clear: jest.fn(),
   },
 }));
-jest.mock('../../class/xbt/standard-hardware-platform', () => ({ STANDARD_HARDWARE_RELEASE_ENABLED: true }));
+jest.mock('../../class/xbt/standard-hardware-platform', () => ({
+  get STANDARD_HARDWARE_RELEASE_ENABLED() {
+    return mockInternalKeystone;
+  },
+  STANDARD_HARDWARE_ONE_SEND_ENABLED: true,
+}));
 jest.mock('electrum-client', () => jest.fn().mockImplementation(() => mockClient));
 
+let mockInternalKeystone = true;
 let mockClient: ReturnType<typeof clientFor>;
 const originalFetch = global.fetch;
 const checkpoint = '00000000000000000001d82da6ecccf08e07afa383f9212b0e1b95cc72430c00';
@@ -39,13 +46,18 @@ function clientFor(raws: Record<string, string>, history: any[]) {
   };
 }
 
-async function ready() {
+type PublicAccount = 'unenrolled' | 'unified' | 'saved-standard';
+
+async function ready(publicAccount?: PublicAccount) {
+  mockInternalKeystone = publicAccount === undefined;
   const cold = new XbtSegwitBech32Wallet();
   cold.setSecret(seed);
   const watch = new WatchOnlyWallet();
+  watch.xbt_network = true;
   watch.setSecret('[73c5da0a/84h/0h/0h]' + cold.getXpub()).init();
-  watch.setUseWithHardwareWalletEnabled(true);
-  watch.setHardwareSigningMode('standard');
+  if (publicAccount !== 'unenrolled') watch.setUseWithHardwareWalletEnabled(true);
+  if (!publicAccount) watch.setHardwareSigningMode('standard');
+  if (publicAccount === 'saved-standard') watch.xbt_hardware_signing_mode = 'standard';
   const receive = watch._getExternalAddressByIndex(0);
   const key = ECPairFactory(ecc).fromWIF(cold._getWifForAddress(receive)!);
   const ancestor = new bitcoin.Transaction();
@@ -99,22 +111,29 @@ async function ready() {
     else throw new Error('Unexpected proof request');
     return { ok: true, redirected: false, url, headers: { get: (name: string) => name.toLowerCase() === 'date' ? new Date(2_000_000_000_000).toUTCString() : null }, text: async () => value } as any;
   };
-  global.fetch = jest.fn(response);
+  global.fetch = publicAccount
+    ? jest.fn(async () => {
+        throw new Error('An independent chain tip is offline');
+      })
+    : jest.fn(response);
   jest
     .spyOn(watch._hdWalletInstance!, 'getTransactions')
     .mockReturnValue([{ txid: parent.getId(), rawHex: parent.toHex(), confirmations: 10 } as any]);
-  const request = (
-    await watch.createStandardHardwareTransaction(
-      [{ txid: parent.getId(), vout: 0, value: 199000, address: receive, confirmations: 10 }],
-      [{ address: cold._getExternalAddressByIndex(1), value: 50000 }],
-      2,
-      watch._getInternalAddressByIndex(0),
-    )
-  ).psbt;
+  const coins = [{ txid: parent.getId(), vout: 0, value: 199000, address: receive, confirmations: 10 }];
+  const targets = [{ address: cold._getExternalAddressByIndex(1), value: 50000 }];
+  const change = watch._getInternalAddressByIndex(0);
+  const result = publicAccount
+    ? await watch.createStandardHardwareSend(coins, targets, 2, change, undefined, {
+        skipReplayCheck: true,
+        isActive: () => true,
+        reviewFee: async () => true,
+      })
+    : await watch.createStandardHardwareTransaction(coins, targets, 2, change);
+  const request = result.psbt;
   const signed = request.clone();
   signed.signInput(0, key);
   const hex = watch.combinePsbt(request, signed).toHex();
-  return { watch, request, hex, history, raws, client, response, parentId: parent.getId() };
+  return { watch, request, hex, history, raws, client, response, parentId: parent.getId(), coins, targets, change };
 }
 
 beforeEach(async () => {
@@ -369,4 +388,86 @@ it.each([
   });
   await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow();
   expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
+});
+
+describe('public iPhone one-send permission', () => {
+  it.each<PublicAccount>(['unenrolled', 'unified', 'saved-standard'])(
+    'round-trips and consumes a confirmed exception (%s account)',
+    async account => {
+      const f = await ready(account);
+      const { watch, request, hex, client } = f;
+      expect(watch.canUseStandardSignerOnce()).toBe(true);
+      expect(request.data.inputs.map(input => input.sighashType)).toEqual([bitcoin.Transaction.SIGHASH_ALL]);
+      expect(watch.replayCheckSkippedFor(request)).toBe(true);
+      const { signed } = signedReturn(f);
+      signed.finalizeInput(0);
+      expect(watch.combinePsbt(request.toBase64(), signed.toBase64()).toHex()).toBe(hex);
+
+      const fundingReads = client.blockchainTransaction_get.mock.calls.length;
+      await expect(watch.broadcastTx(hex)).resolves.toBe(true);
+      expect(client.blockchainTransaction_get.mock.calls.length).toBeGreaterThan(fundingReads);
+      expect(client.blockchainTransaction_broadcast).toHaveBeenCalledWith(hex);
+      expect(global.fetch).not.toHaveBeenCalled();
+      await expect(watch.broadcastTx(hex)).rejects.toThrow();
+      expect(() => watch.combinePsbt(request, signed)).toThrow();
+      expect(client.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);
+      expect(watch.useWithHardwareWalletEnabled()).toBe(account !== 'unenrolled');
+      expect(watch.getHardwareSigningMode()).toBe(account === 'saved-standard' ? 'standard' : 'unified');
+      await expect(watch.createStandardHardwareSend(f.coins, f.targets, 2, f.change)).rejects.toThrow();
+      if (account === 'unified') {
+        expect(watch.createTransaction(f.coins, f.targets, 2, f.change).psbt.data.inputs[0].sighashType).toBe(0x21);
+      }
+    },
+  );
+
+  it('rejects a changed signed return and a transport waiver without the reviewed wallet permission', async () => {
+    const f = await ready('unified');
+    await expect(BlueElectrum.broadcastStandardHardware(f.hex, f.request, () => {}, true)).rejects.toThrow();
+    const changed = f.request.clone();
+    changed.setLocktime(changed.locktime + 1);
+    changed.signInput(0, signedReturn(f).key);
+    expect(() => f.watch.combinePsbt(f.request, changed)).toThrow();
+    await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow();
+    expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('invalidates a reviewed waiver when the user starts a protected send', async () => {
+    const f = await ready('unified');
+    const { psbt } = f.watch.createTransaction(f.coins, f.targets, 2, f.change);
+    expect(psbt.data.inputs[0].sighashType).toBe(0x21);
+    expect(f.watch.replayCheckSkippedFor(psbt)).toBe(false);
+    expect(() => f.watch.combinePsbt(f.request, signedReturn(f).signed)).toThrow();
+    await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow();
+    expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
+  });
+
+  it('discards a cancelled request before accepting a signer return', async () => {
+    const f = await ready('unenrolled');
+    f.watch.cancelStandardSignerOnce();
+    expect(() => f.watch.combinePsbt(f.request, signedReturn(f).signed)).toThrow();
+    await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow();
+    expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 84, true],
+    [false, 84, false],
+    [true, 86, false],
+  ] as const)('scopes the one-send action to XBT BIP84 accounts (XBT %s, purpose %s)', (xbt, purpose, eligible) => {
+    mockInternalKeystone = false;
+    const wallet = new WatchOnlyWallet();
+    const descriptor = keystoneAccount.accounts.find(account => account.path === `m/${purpose}'/0'/0'`)!;
+    wallet.xbt_network = xbt;
+    wallet.setSecret('[' + keystoneAccount.masterFingerprint + '/' + purpose + 'h/0h/0h]' + descriptor.xpub).init();
+    expect(wallet.canUseStandardSignerOnce()).toBe(eligible);
+  });
+
+  it('does not grant a saved Standard mode to an ordinary public account', async () => {
+    const { watch } = await ready('unified');
+    expect(() => watch.setHardwareSigningMode('standard')).toThrow();
+    expect(watch.getHardwareSigningMode()).toBe('unified');
+    watch.setMasterFingerprint(0);
+    expect(watch.canUseStandardSignerOnce()).toBe(false);
+  });
 });

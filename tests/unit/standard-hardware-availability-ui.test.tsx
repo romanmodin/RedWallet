@@ -1,4 +1,5 @@
 import React from 'react';
+import { Psbt } from 'bitcoinjs-lib';
 import { AppState } from 'react-native';
 import confirm from '../../helpers/confirm';
 import { act, fireEvent, render } from '@testing-library/react-native';
@@ -9,6 +10,12 @@ import { STANDARD_HARDWARE_UNAVAILABLE_MESSAGE } from '../../class/xbt/standard-
 import NetworkTransactionFees, { NetworkTransactionFee } from '../../models/networkTransactionFees';
 import loc from '../../loc';
 import fixture from '../fixtures/keystone3-btc-crypto-account.json';
+
+jest.mock('../../blue_modules/hapticFeedback', () => ({
+  __esModule: true,
+  ...jest.requireActual('../../blue_modules/hapticFeedback'),
+  default: jest.fn(),
+}));
 
 jest.mock('../../helpers/confirm', () => ({
   __esModule: true,
@@ -25,7 +32,12 @@ const mockNavigation = {
 };
 const mockWallets: WatchOnlyWallet[] = [];
 let mockEligible = false;
+let mockOneSend = false;
+const mockSave = jest.fn(async () => {});
 jest.mock('../../class/xbt/standard-hardware-platform', () => ({
+  get STANDARD_HARDWARE_ONE_SEND_ENABLED() {
+    return mockOneSend;
+  },
   get STANDARD_HARDWARE_RELEASE_ENABLED() {
     return mockEligible;
   },
@@ -52,7 +64,7 @@ jest.mock('../../hooks/useExtendedNavigation', () => ({
   useExtendedNavigation: () => mockNavigation,
 }));
 jest.mock('../../hooks/context/useStorage', () => ({
-  useStorage: () => ({ wallets: mockWallets }),
+  useStorage: () => ({ wallets: mockWallets, saveToDisk: mockSave, sleep: () => new Promise<void>(() => {}) }),
 }));
 jest.mock('../../hooks/context/useSettings', () => ({
   useSettings: () => ({}),
@@ -90,6 +102,7 @@ beforeEach(() => {
   mockWallets.length = 0;
   jest.clearAllMocks();
   mockEligible = false;
+  mockOneSend = false;
   jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   jest.spyOn(NetworkTransactionFees, 'recommendedFees').mockResolvedValue(new NetworkTransactionFee());
 });
@@ -211,4 +224,100 @@ test('editing the draft or backgrounding the app clears a checked replay overrid
   });
   expect(checkbox().props.accessibilityState.checked).toBe(false);
   expect(confirm).not.toHaveBeenCalled();
+});
+
+test.each([
+  { mode: 'unified' as const, enabled: false },
+  { mode: 'standard' as const, enabled: true },
+])('a baseline iPhone prepares a confirmed single standard request in $mode mode, enabled=$enabled', async ({ mode, enabled }) => {
+  mockOneSend = true;
+  const wallet = savedWallet(mode);
+  wallet.xbt_signer_enabled = enabled;
+  jest.spyOn(wallet, 'getBalance').mockReturnValue(200000);
+  jest.spyOn(wallet, 'getChangeAddressAsync').mockResolvedValue('synthetic-change');
+  jest.spyOn(wallet, 'isAddressValid').mockReturnValue(true);
+  const unsigned = new Psbt();
+  const create = jest.spyOn(wallet, 'createStandardHardwareSend').mockResolvedValue({
+    psbt: unsigned,
+    tx: undefined,
+    outputs: [],
+    inputs: [],
+    fee: 100,
+  } as Awaited<ReturnType<typeof wallet.createStandardHardwareSend>>);
+  const normal = jest.spyOn(wallet, 'createTransaction');
+  const originalParams = mockRoute.params;
+  mockRoute.params = { ...originalParams, ...{ addRecipientParams: { address: 'synthetic-recipient', amount: '0.001' } } };
+  try {
+    const view = render(<SendDetails />);
+    await act(async () => {});
+    const checkbox = view.getByTestId('SkipReplayCheckOnce');
+    expect(view.getByTestId('SkipReplayCheckOnce').props.accessibilityState.checked).toBe(false);
+    expect(view.getByTestId('SendCoinControl')).toBeTruthy();
+    fireEvent.press(checkbox);
+    jest.mocked(confirm).mockResolvedValueOnce(true);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('CreateTransactionButton'));
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(
+      undefined,
+      [{ address: 'synthetic-recipient', value: 100000 }],
+      expect.any(Number),
+      'synthetic-change',
+      expect.any(Number),
+      expect.objectContaining({ skipReplayCheck: true }),
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('PsbtWithHardwareWallet', expect.objectContaining({ psbt: unsigned }));
+    expect(wallet.getHardwareSigningMode()).toBe(mode);
+    expect(wallet.xbt_signer_enabled).toBe(enabled);
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(view.getByTestId('SkipReplayCheckOnce').props.accessibilityState.checked).toBe(false);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('CreateTransactionButton'));
+    });
+    expect(confirm).toHaveBeenLastCalledWith(loc.send.unified_enroll_title, loc.send.unified_enroll_body);
+    expect(normal).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  } finally {
+    mockRoute.params = originalParams;
+  }
+});
+
+test.each([true, false])('explicit protected enrollment of a saved baseline Standard wallet, storage succeeds=%s', async saved => {
+  mockOneSend = true;
+  const wallet = savedWallet('standard');
+  jest.spyOn(wallet, 'getBalance').mockReturnValue(200000);
+  jest.spyOn(wallet, 'getChangeAddressAsync').mockResolvedValue('synthetic-change');
+  jest.spyOn(wallet, 'isAddressValid').mockReturnValue(true);
+  const standard = jest.spyOn(wallet, 'createStandardHardwareSend');
+  const psbt = new Psbt();
+  const unified = jest.spyOn(wallet, 'createTransaction').mockReturnValue({
+    psbt,
+    tx: undefined,
+    outputs: [],
+    inputs: [],
+    fee: 100,
+  } as ReturnType<typeof wallet.createTransaction>);
+  const originalParams = mockRoute.params;
+  mockRoute.params = { ...originalParams, ...{ addRecipientParams: { address: 'synthetic-recipient', amount: '0.001' } } };
+  try {
+    const view = render(<SendDetails />);
+    await act(async () => {});
+    jest.mocked(confirm).mockResolvedValueOnce(true);
+    if (!saved) mockSave.mockRejectedValueOnce(new Error('Could not save synthetic account'));
+    await act(async () => {
+      fireEvent.press(view.getByTestId('CreateTransactionButton'));
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith(loc.send.unified_enroll_title, loc.send.unified_enroll_body);
+    expect(mockSave).toHaveBeenCalledWith(false, true);
+    expect(wallet.getHardwareSigningMode()).toBe(saved ? 'unified' : 'standard');
+    expect(wallet.allowSend()).toBe(saved);
+    expect(standard).not.toHaveBeenCalled();
+    expect(unified).toHaveBeenCalledTimes(saved ? 1 : 0);
+    if (saved) expect(mockNavigation.navigate).toHaveBeenCalledWith('PsbtWithHardwareWallet', expect.objectContaining({ psbt }));
+    else expect(mockNavigation.navigate).not.toHaveBeenCalled();
+  } finally {
+    mockRoute.params = originalParams;
+  }
 });

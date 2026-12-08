@@ -1,5 +1,5 @@
 export class UnknownBroadcastOutcome extends Error {
-  constructor() {
-    super('SHA-256 submission status is unknown. Return to the wallet and check transaction history before trying again.');
+  constructor(chain: 'SHA-256' | 'XBT' = 'SHA-256') {
+    super(`${chain} submission status is unknown. Return to the wallet and check transaction history before trying again.`);
   }
 }

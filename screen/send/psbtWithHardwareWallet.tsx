@@ -3,7 +3,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { RouteProp, StackActions, useIsFocused, useRoute } from '@react-navigation/native';
 import * as bitcoin from 'bitcoinjs-lib';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { walletElectrum, isBtcWallet } from '../../blue_modules/wallet-network';
 import { BtcWatchOnlyWallet } from '../../class/wallets/btc-watch-only-wallet';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../../blue_modules/hapticFeedback';
@@ -37,8 +37,10 @@ const PsbtWithHardwareWallet = () => {
   const route = useRoute<RouteProp<SendDetailsStackParamList, 'PsbtWithHardwareWallet'>>();
   const { walletID, memo, psbt, deepLinkPSBT, launchedBy } = route.params;
   const wallet = wallets.find(w => w.getID() === walletID) as WatchOnlyWallet;
-  const standardXbt = wallet?.type === WatchOnlyWallet.type && wallet.getHardwareSigningMode() === 'standard';
   const routeParamsPSBT = useRef(route.params.psbt);
+  const skippedReplayCheck = wallet?.type === WatchOnlyWallet.type && wallet.replayCheckSkippedFor(routeParamsPSBT.current);
+  const initiallySkippedReplayCheck = useRef(skippedReplayCheck);
+  const standardXbt = wallet?.type === WatchOnlyWallet.type && (skippedReplayCheck || wallet.getHardwareSigningMode() === 'standard');
   const routeParamsTXHex = route.params.txhex;
   const { colors } = useTheme();
   const [unknownOutcome, setUnknownOutcome] = useState(false);
@@ -71,14 +73,19 @@ const PsbtWithHardwareWallet = () => {
     },
   });
 
+  useEffect(() => {
+    const request = routeParamsPSBT.current;
+    return () => {
+      if (request && wallet?.type === WatchOnlyWallet.type) wallet.cancelStandardSignerOnce(request);
+    };
+  }, [wallet]);
+
   const _combinePSBT = useCallback(
     (receivedPSBT: bitcoin.Psbt | string): bitcoin.Transaction | undefined => {
-      if (!psbt) {
-        throw new Error('No PSBT to combine');
-      }
-      return wallet.combinePsbt(psbt, receivedPSBT);
+      if (!routeParamsPSBT.current || !wallet) throw new Error(loc.send.no_tx_signing_in_progress);
+      return wallet.combinePsbt(routeParamsPSBT.current, receivedPSBT);
     },
-    [psbt, wallet],
+    [wallet],
   );
 
   const onBarScanned = useCallback(
@@ -103,6 +110,7 @@ const PsbtWithHardwareWallet = () => {
           // (passed by reference)
         }
       } catch (Err) {
+        setTxHex(undefined);
         console.log('error in _combinePSBT():', Err);
         const message = Err instanceof Error ? Err.message : typeof Err === 'string' ? Err : 'Unknown error';
         presentAlert({ message });
@@ -120,51 +128,60 @@ const PsbtWithHardwareWallet = () => {
   }, [isFocused]);
 
   useEffect(() => {
-    if (!psbt && !route.params.txhex) {
-      presentAlert({ message: loc.send.no_tx_signing_in_progress });
-    }
-
     if (deepLinkPSBT) {
-      const newPsbt = bitcoin.Psbt.fromBase64(deepLinkPSBT);
       try {
-        if (routeParamsPSBT.current) {
-          const Tx = wallet.combinePsbt(routeParamsPSBT.current, newPsbt);
-          setTxHex(Tx.toHex());
-        }
+        const tx = _combinePSBT(deepLinkPSBT);
+        if (!tx) throw new Error(loc.send.no_tx_signing_in_progress);
+        setTxHex(tx.toHex());
       } catch (Err) {
+        setTxHex(undefined);
         console.log('error in wallet.combinePsbt():', Err);
         const message = Err instanceof Error ? Err.message : typeof Err === 'string' ? Err : 'Unknown error';
         presentAlert({ message });
       }
     } else if (routeParamsTXHex) {
       setTxHex(routeParamsTXHex);
+    } else if (!routeParamsPSBT.current) {
+      presentAlert({ message: loc.send.no_tx_signing_in_progress });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deepLinkPSBT, routeParamsTXHex]);
+  }, [_combinePSBT, deepLinkPSBT, routeParamsTXHex]);
 
-  const replayWarning =
-    standardXbt && wallet.replayCheckSkippedFor(routeParamsPSBT.current)
-      ? 'XBT-only protection is off for this send. This payment could also be replayed on the SHA-256 chain.'
-      : undefined;
+  const replayWarning = skippedReplayCheck
+    ? 'XBT-only protection is off for this send. This payment could also be replayed on the SHA-256 chain.'
+    : undefined;
 
   const broadcast = async () => {
-    if (unknownOutcome) return;
+    if (unknownOutcome || isLoading) return;
     setIsLoading(true);
-    const isBiometricsEnabled = await isBiometricUseCapableAndEnabled();
-
-    if (isBiometricsEnabled) {
-      const approved = isBtcWallet(wallet)
-        ? await authorizeInForeground(unlockWithBiometrics, () => navigation.isFocused())
-        : await unlockWithBiometrics();
-      if (!approved) {
-        setIsLoading(false);
-        return;
-      }
-    }
+    let removeOneSendListeners: (() => void) | undefined;
     try {
-      if (!txHex || !routeParamsPSBT.current) throw new Error('No reviewed signing request available');
-      const reviewed =
-        typeof routeParamsPSBT.current === 'string' ? bitcoin.Psbt.fromBase64(routeParamsPSBT.current) : routeParamsPSBT.current;
+      const request = routeParamsPSBT.current;
+      if (!txHex || !request) throw new Error('No reviewed signing request available');
+      if (initiallySkippedReplayCheck.current) {
+        // Leaving this review while authorization or XBT funding checks are in
+        // flight revokes the request. The QR scanner runs before this point.
+        const cancel = () => wallet.cancelStandardSignerOnce(request);
+        const removeBlur = navigation.addListener('blur', cancel);
+        const appState = AppState.addEventListener('change', state => {
+          if (state === 'background') cancel();
+        });
+        removeOneSendListeners = () => {
+          removeBlur();
+          appState.remove();
+        };
+      }
+      const isBiometricsEnabled = await isBiometricUseCapableAndEnabled();
+      if (isBiometricsEnabled) {
+        const approved =
+          isBtcWallet(wallet) || skippedReplayCheck
+            ? await authorizeInForeground(unlockWithBiometrics, () => navigation.isFocused())
+            : await unlockWithBiometrics();
+        if (!approved) {
+          setIsLoading(false);
+          return;
+        }
+      }
+      const reviewed = typeof request === 'string' ? bitcoin.Psbt.fromBase64(request) : request;
       const transaction = bitcoin.Transaction.fromHex(txHex);
       const inputValue = reviewed.data.inputs.reduce((sum, input) => {
         if (!input.witnessUtxo) throw new Error('Cannot verify transaction fee');
@@ -197,12 +214,13 @@ const PsbtWithHardwareWallet = () => {
         throw new Error(loc.errors.network);
       }
 
-      if (!txHex) {
-        setIsLoading(false);
-        presentAlert({ message: 'No transaction hex available' });
-        return;
+      if (
+        initiallySkippedReplayCheck.current &&
+        (!navigation.isFocused() || AppState.currentState !== 'active' || !wallet.replayCheckSkippedFor(request))
+      ) {
+        wallet.cancelStandardSignerOnce(request);
+        throw new Error(loc.send.no_tx_signing_in_progress);
       }
-
       const result = await wallet.broadcastTx(txHex);
       if (result) {
         setIsLoading(false);
@@ -230,6 +248,8 @@ const PsbtWithHardwareWallet = () => {
       if (error instanceof UnknownBroadcastOutcome) setUnknownOutcome(true);
       const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
       presentAlert({ message });
+    } finally {
+      removeOneSendListeners?.();
     }
   };
 
@@ -307,6 +327,19 @@ const PsbtWithHardwareWallet = () => {
       showFileImportButton: true,
     });
   };
+
+  if (initiallySkippedReplayCheck.current && !skippedReplayCheck && !isLoading) {
+    return (
+      <BlueCard>
+        <BlueText>
+          {unknownOutcome
+            ? new UnknownBroadcastOutcome('XBT').message
+            : 'This one-send request has ended. Return to Send to review another transaction.'}
+        </BlueText>
+        <SecondButton title={loc._.close} onPress={() => navigation.goBack()} />
+      </BlueCard>
+    );
+  }
 
   let btcReview = '';
   if (wallet instanceof BtcWatchOnlyWallet) {

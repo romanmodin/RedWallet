@@ -515,6 +515,7 @@ const WalletTransactions: React.FC<WalletTransactionsProps> = ({ route }: { rout
       wallet.type === WatchOnlyWallet.type &&
       wallet.isHd() &&
       !wallet.useWithHardwareWalletEnabled() &&
+      !wallet.canUseStandardSignerOnce() &&
       !wallet.isStandardHardwareSigningUnavailable()
     ) {
       return Alert.alert(

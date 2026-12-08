@@ -4,8 +4,8 @@ import { assertSignedBtcTransaction } from '../btc/psbt';
 import { assertSignedUnifiedTransactionMatchesPsbt } from './unified-psbt';
 import { parseVerifiedParentTransaction } from './verified-transaction';
 
-import { STANDARD_HARDWARE_RELEASE_ENABLED } from './standard-hardware-platform';
-export { STANDARD_HARDWARE_RELEASE_ENABLED };
+import { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED } from './standard-hardware-platform';
+export { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED };
 export const STANDARD_HARDWARE_UNAVAILABLE_MESSAGE =
   'Standard Keystone signing requires the internal iPhone build of RedWallet. You can still use Coin Control here.';
 
@@ -45,6 +45,10 @@ export type FundingProof = {
 };
 export function assertStandardHardwareReleased(): void {
   if (!STANDARD_HARDWARE_RELEASE_ENABLED) throw new Error(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
+}
+export function assertStandardHardwareSendAvailable(skipReplayCheck: boolean): void {
+  if (skipReplayCheck && STANDARD_HARDWARE_ONE_SEND_ENABLED) return;
+  assertStandardHardwareReleased();
 }
 const ACTIVATION = 961640;
 const MAX_INPUTS = 64;
@@ -169,18 +173,15 @@ export async function verifyStandardHardwareFunding(
   if (tip === null || !Number.isSafeInteger(tip)) throw new Error('Protection unverified: current XBT tip unavailable');
   for (const [id, destinations] of confirmations) {
     for (const destination of destinations) {
-      const entries = histories[destination]?.filter(entry => entry.tx_hash === id);
-      if (
-        !entries?.length ||
-        entries.some(
-          entry =>
-            !Number.isSafeInteger(entry.height) ||
-            entry.height < ACTIVATION ||
-            tip - entry.height + 1 < 6 ||
-            entry.height !== entries[0].height,
-        )
-      )
-        throw new Error('Protection unverified: funding ancestry needs six XBT confirmations');
+      const entries = histories[destination]?.filter(entry => entry.tx_hash === id) ?? [];
+      const height = entries[0]?.height;
+      const consistent = height !== undefined && Number.isSafeInteger(height) && entries.every(entry => entry.height === height);
+      if (consistent && height >= ACTIVATION && tip - height + 1 >= 6) continue;
+      if (!skipReplayCheck) throw new Error('Protection unverified: funding ancestry needs six XBT confirmations');
+      if (!consistent || height > tip) throw new Error('The XBT node could not confirm the selected coin. Check it in Coin Control.');
+      if (height > 0 && height < ACTIVATION) throw new Error('This coin predates XBT activation. Choose another coin in Coin Control.');
+      const confirmations = height > 0 ? tip - height + 1 : 0;
+      throw new Error(`This coin has ${confirmations} of the six XBT confirmations needed. Check it in Coin Control.`);
     }
   }
   if (!skipReplayCheck) {

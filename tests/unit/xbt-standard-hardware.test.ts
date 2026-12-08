@@ -554,9 +554,22 @@ it('signs a previously blocked selection only for the reviewed opt-out send', as
   const tx = f.watch.combinePsbt(psbt, returned);
   const broadcast = jest.spyOn(BlueElectrum, 'broadcastStandardHardware').mockResolvedValue(tx.getId());
   await expect(f.watch.broadcastTx(tx.toHex())).resolves.toBe(true);
-  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true);
+  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true, f.watch);
   await expect(f.watch.createStandardHardwareSend(f.pool, f.targets, 1, f.change)).rejects.toThrow('unsupported funding signatures');
   expect(f.watch.replayCheckSkippedFor(psbt)).toBe(false);
+});
+
+it.each([
+  { height: 1000008, reason: '2 of the six XBT confirmations' },
+  { height: 0, reason: '0 of the six XBT confirmations' },
+  { height: 961639, reason: 'predates XBT activation' },
+  { height: 1000010, reason: 'could not confirm the selected coin' },
+])('explains the XBT funding condition for an explicit one-send exception at height $height', async ({ height, reason }) => {
+  const f = fixture();
+  f.histories[f.receive][0].height = height;
+  const separation = jest.fn();
+  await expect(verifyStandardHardwareFunding(f.coins, { ...f.source, separation }, true)).rejects.toThrow(reason);
+  expect(separation).not.toHaveBeenCalled();
 });
 
 it('still rejects mismatched selected amounts when the replay check is skipped', async () => {

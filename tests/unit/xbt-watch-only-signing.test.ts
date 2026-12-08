@@ -99,7 +99,7 @@ describe('XBT external signing', () => {
     delete signed.data.inputs[0].sighashType;
     signed.signInput(0, key);
     expect(() => watch.combinePsbt(request, signed)).toThrow();
-    expect(() => watch.combinePsbt(signed, signed)).toThrow('does not declare');
+    expect(() => watch.combinePsbt(signed, signed)).toThrow('current reviewed signing request');
   });
   it('rejects changed outputs from the external signer', () => {
     const { watch, request } = fixture();

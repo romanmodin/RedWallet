@@ -13,6 +13,11 @@ concurrency:
   group: standard-hardware-ios-${{ github.ref }}
   cancel-in-progress: true
 
+# Only the focused one-send candidate runs against the ordinary release scope.
+# The protected standard-signing qualification keeps its internal-only binary.
+env:
+  REDWALLET_SIGNING_SCOPE: ${{ startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-keystone-once-') && 'standard' || 'internal-testing' }}
+
 jobs:
   build:
     if: github.head_ref == 'feat/xbt-standard-hardware-20261114' || github.ref == 'refs/heads/feat/xbt-standard-hardware-20261114' || github.head_ref == 'feat/xbt-hardware-change-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-change-20261116' || github.head_ref == 'feat/xbt-hardware-https-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-https-20261116' || github.head_ref == 'fix/hardware-qr-session-20261116' || github.ref == 'refs/heads/fix/hardware-qr-session-20261116' || github.head_ref == 'feat/hardware-signing-check-20261116' || github.ref == 'refs/heads/feat/hardware-signing-check-20261116' || startsWith(github.head_ref, 'release/ios-combined-lightning-') || startsWith(github.ref, 'refs/heads/release/ios-combined-lightning-')
@@ -154,7 +159,7 @@ jobs:
               -sdk iphonesimulator \
               -destination 'generic/platform=iOS Simulator' \
               -derivedDataPath build \
-              REDWALLET_KEYSTONE_SCOPE=internal-testing \
+              REDWALLET_KEYSTONE_SCOPE="$REDWALLET_SIGNING_SCOPE" \
               CLANG_ENABLE_EXPLICIT_MODULES=NO \
               SWIFT_ENABLE_EXPLICIT_MODULES=NO \
               build
@@ -177,13 +182,13 @@ jobs:
             exit 1
           fi
           scope=$(/usr/libexec/PlistBuddy -c "Print :RedWalletKeystoneScope" "$APP_DIR/Info.plist")
-          test "$scope" = internal-testing
+          test "$scope" = "$REDWALLET_SIGNING_SCOPE"
           tar -czf BlueWallet.app.tar.gz -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
 
       - name: Upload simulator app
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: standard-hardware-ios-simulator-only
+          name: ${{ env.REDWALLET_SIGNING_SCOPE == 'standard' && 'keystone-once-ios-standard-simulator' || 'standard-hardware-ios-simulator-only' }}
           path: |
             BlueWallet.app.tar.gz
             standard-hardware-simulator-overlay.json
@@ -225,7 +230,7 @@ jobs:
       - name: Download simulator app
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: standard-hardware-ios-simulator-only
+          name: ${{ env.REDWALLET_SIGNING_SCOPE == 'standard' && 'keystone-once-ios-standard-simulator' || 'standard-hardware-ios-simulator-only' }}
           run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -278,7 +283,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: standard-hardware-native-ios-evidence
+          name: ${{ env.REDWALLET_SIGNING_SCOPE == 'standard' && 'keystone-once-ios-standard-evidence' || 'standard-hardware-native-ios-evidence' }}
           path: |
             artifacts/standard-hardware-native
             standard-hardware-simulator-overlay.json
