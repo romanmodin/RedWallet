@@ -103,7 +103,9 @@ final class SeparationHTTPTests: XCTestCase {
         do { _ = try await readTip(); XCTFail("accepted missing endpoint") } catch {}
         for endpoint in ["http://reference.invalid/", "https://user@reference.invalid/",
                          "https://reference.invalid/private", "https://reference.invalid/?height=1",
-                         "https://reference.invalid/#tip"] {
+                         "https://reference.invalid/#tip", "https://user:password@reference.invalid/",
+                         "https://reference.invalid/%63hain-reference",
+                         "https://" + String(repeating: "a", count: 510) + ".invalid/"] {
             useIndependentTip(endpoint)
             do { _ = try await readTip(); XCTFail("accepted invalid endpoint") } catch {}
         }

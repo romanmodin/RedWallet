@@ -49,6 +49,7 @@ async function checkAncestry() {
   stage = 'signed control at submission';
   const unrelatedSignedSubmissionBlocked = await verifySignedControlRejected();
   stage = 'unconfigured compiled reference bridge';
+  if (typeof NativeModules.RedWalletSeparationHTTP.editXbtReference !== 'function') throw new Error('Native XBT reference editor missing');
   let unconfiguredNativeTipRejected = false;
   try {
     await NativeModules.RedWalletSeparationHTTP.readXbtTip('synthetic-ancestry-no-endpoint');

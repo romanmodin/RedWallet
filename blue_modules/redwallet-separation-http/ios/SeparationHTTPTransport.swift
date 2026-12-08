@@ -106,13 +106,18 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
     struct XbtTip: Equatable { let height: Int; let hash: String }
     private struct TipReply: Decodable { let height: Int; let hash: String; let challenge: String }
 
-    // The request contains only a new challenge. No wallet data or evidence-source URL is accepted.
-    func readXbtTip(id: String, completion: @escaping (Result<XbtTip, Error>) -> Void) {
-        guard let endpoint = independentTipEndpoint, endpoint.baseURL == nil,
-              var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
+    static func tipComponents(_ endpoint: URL) -> URLComponents? {
+        guard endpoint.baseURL == nil, endpoint.absoluteString.utf8.count <= 512,
+              let parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
               parts.scheme == "https", let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              ["", "/", "/chain-reference"].contains(parts.percentEncodedPath) else {
+              ["", "/", "/chain-reference"].contains(parts.percentEncodedPath) else { return nil }
+        return parts
+    }
+
+    // The request contains only a new challenge. No wallet data or evidence-source URL is accepted.
+    func readXbtTip(id: String, completion: @escaping (Result<XbtTip, Error>) -> Void) {
+        guard let endpoint = independentTipEndpoint, var parts = Self.tipComponents(endpoint) else {
             completion(.failure(SeparationHTTPFailure.invalidRequest)); return
         }
         let challenge = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
