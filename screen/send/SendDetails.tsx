@@ -117,7 +117,10 @@ const SendDetails = () => {
     height: 0,
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [skipReplayCheckOnce, setSkipReplayCheckOnce] = useState(false);
   const [wallet, setWallet] = useState<TWallet | null>(null);
+  const standardHardware =
+    wallet?.type === WatchOnlyWallet.type && wallet instanceof WatchOnlyWallet && wallet.getHardwareSigningMode() === 'standard';
   const payjoinAllowed = supportsPayjoin(wallet);
   const payjoinUrl = getPayjoinUrl(wallet, route.params?.payjoinUrl);
   const { isVisible } = useKeyboard();
@@ -126,6 +129,11 @@ const SendDetails = () => {
   const [networkTransactionFeesIsLoading, setNetworkTransactionFeesIsLoading] = useState(false);
   const [customFee, setCustomFee] = useState<string | null>(null);
   const [selectedPresetFeeRate, setSelectedPresetFeeRate] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSkipReplayCheckOnce(false);
+  }, [wallet]);
+
   const [feePrecalc, setFeePrecalc] = useState<IFee>({
     current: null,
     slowFee: null,
@@ -697,9 +705,11 @@ const SendDetails = () => {
               )
             : confirmXbtPayment()))
       ) {
+        if (skipReplayCheck) setSkipReplayCheckOnce(false);
         setIsLoading(false);
         return;
       }
+      if (skipReplayCheck) setSkipReplayCheckOnce(false);
       await createPsbtTransaction(visit, skipReplayCheck);
     } catch (Err: any) {
       setIsLoading(false);
@@ -1488,6 +1498,18 @@ const SendDetails = () => {
     warningText: {
       color: colors.changeText,
     },
+    replayOverrideBox: {
+      borderColor: colors.primary,
+    },
+    replayOverrideBoxChecked: {
+      backgroundColor: colors.primary,
+    },
+    replayOverrideCheck: {
+      color: colors.inverseForegroundColor,
+    },
+    replayOverrideLabel: {
+      color: colors.foregroundColor,
+    },
   });
 
   const calculateTotalAmount = () => {
@@ -1512,23 +1534,31 @@ const SendDetails = () => {
           <ActivityIndicator />
         ) : (
           <Button
-            onPress={() => createTransaction()}
+            onPress={() => createTransaction(standardHardware && skipReplayCheckOnce)}
             disabled={isDisabled}
             title={loc.send.details_next}
             testID="CreateTransactionButton"
           />
         )}
-        {!isLoading &&
-          wallet?.type === WatchOnlyWallet.type &&
-          wallet instanceof WatchOnlyWallet &&
-          wallet.getHardwareSigningMode() === 'standard' && (
-            <Button
-              title="Disable XBT-only protection for this send"
-              testID="SkipReplayCheckOnce"
-              disabled={isDisabled}
-              onPress={() => createTransaction(true)}
-            />
-          )}
+        {!isLoading && standardHardware && (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: skipReplayCheckOnce, disabled: isDisabled }}
+            disabled={isDisabled}
+            onPress={() => setSkipReplayCheckOnce(value => !value)}
+            style={styles.replayOverride}
+            testID="SkipReplayCheckOnce"
+          >
+            <View
+              style={[styles.replayOverrideBox, stylesHook.replayOverrideBox, skipReplayCheckOnce && stylesHook.replayOverrideBoxChecked]}
+            >
+              {skipReplayCheckOnce && <Text style={stylesHook.replayOverrideCheck}>✓</Text>}
+            </View>
+            <Text style={[styles.replayOverrideLabel, stylesHook.replayOverrideLabel]}>
+              Disable XBT-only replay protection for this transaction
+            </Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -1885,6 +1915,30 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     alignContent: 'center',
     minHeight: 44,
+  },
+  replayOverride: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    marginTop: 14,
+    maxWidth: 420,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  replayOverrideBox: {
+    alignItems: 'center',
+    borderRadius: 4,
+    borderWidth: 2,
+    height: 24,
+    justifyContent: 'center',
+    marginRight: 10,
+    width: 24,
+  },
+  replayOverrideLabel: {
+    flexShrink: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    lineHeight: 20,
   },
   select: {
     marginBottom: 24,

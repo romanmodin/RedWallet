@@ -6,7 +6,11 @@ import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { signUnifiedP2wpkhInput, finalizeUnifiedP2wpkhInput } from '../../class/xbt/unified-psbt';
-import { verifyStandardHardwareFunding, assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
+import {
+  verifyStandardHardwareFunding,
+  assertStandardHardwareReleased,
+  assertStandardHardwareResult,
+} from '../../class/xbt/standard-hardware';
 jest.mock('../../class/xbt/separation-service', () => ({ verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()) }));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
@@ -201,6 +205,7 @@ it('keeps the default host build closed to standard signing', () => {
   const production = jest.requireActual('../../class/xbt/standard-hardware');
   expect(production.STANDARD_HARDWARE_RELEASE_ENABLED).toBe(false);
   expect(() => production.assertStandardHardwareReleased()).toThrow('coin separation');
+  expect(() => production.assertStandardHardwareReleased(true)).not.toThrow();
 });
 
 it('cannot treat a Unified witness as proof of a chain-exclusive txid', () => {
@@ -548,6 +553,7 @@ it('signs a previously blocked selection only for the reviewed opt-out send', as
     skipReplayCheck: true,
   });
   expect(f.watch.replayCheckSkippedFor(psbt)).toBe(true);
+  expect(assertStandardHardwareReleased).toHaveBeenCalledWith(true);
   const returned = psbt.clone();
   returned.signInput(0, fixture(31).key);
   const tx = f.watch.combinePsbt(psbt, returned);

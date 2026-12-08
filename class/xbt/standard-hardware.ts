@@ -41,8 +41,9 @@ export type FundingProof = {
   replayCheckSkipped?: true;
   parents: Record<string, string>;
 };
-export function assertStandardHardwareReleased(): void {
-  if (!STANDARD_HARDWARE_RELEASE_ENABLED) throw new Error('Standard hardware signing is unavailable until coin separation can be verified');
+export function assertStandardHardwareReleased(explicitOneSendOverride = false): void {
+  if (!STANDARD_HARDWARE_RELEASE_ENABLED && !explicitOneSendOverride)
+    throw new Error('Standard hardware signing is unavailable until coin separation can be verified');
 }
 const ACTIVATION = 961640;
 const MAX_INPUTS = 64;

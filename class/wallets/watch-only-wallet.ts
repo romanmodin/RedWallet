@@ -53,7 +53,6 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   setHardwareSigningMode(mode: 'unified' | 'standard') {
-    if (mode === 'standard') assertStandardHardwareReleased();
     if (mode !== 'unified' && mode !== 'standard') throw new Error('Unknown signing mode');
     if (mode === 'standard' && (this.type !== WatchOnlyWallet.type || !(this._hdWalletInstance instanceof XbtSegwitBech32Wallet)))
       throw new Error('Standard XBT hardware signing currently requires Native SegWit');
@@ -77,7 +76,7 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   private async verifySigningInputs(inputs: FundingInput[], generation: object, assertActive?: () => void, skipReplayCheck = false) {
-    assertStandardHardwareReleased();
+    assertStandardHardwareReleased(skipReplayCheck);
     if (!this.allowSend()) throw new Error('Enable hardware signing first');
     const assertCurrent = () => {
       assertActive?.();
@@ -114,8 +113,8 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   private requireStandardProof(request: bitcoin.Psbt, requireFresh = true) {
-    assertStandardHardwareReleased();
     const proof = standardFunding.get(this);
+    assertStandardHardwareReleased(proof?.replayCheckSkipped === true);
     if (!proof || (requireFresh && (Date.now() < proof.checkedAt || Date.now() - proof.checkedAt > 300000)))
       throw new Error('Protection unverified: refresh and review the selected coins again');
     requestFundingInputs(request).forEach(input => {
@@ -499,7 +498,7 @@ export class WatchOnlyWallet extends LegacyWallet {
       reviewFee: (fee: number) => Promise<boolean>;
     },
   ) {
-    assertStandardHardwareReleased();
+    assertStandardHardwareReleased(retry?.skipReplayCheck === true);
     approvedExternalTransactions.delete(this);
     pendingSigningRequests.delete(this);
     standardFunding.delete(this);
