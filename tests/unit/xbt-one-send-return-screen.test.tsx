@@ -52,7 +52,7 @@ it('uses the exact reviewed exception on QR and returned transaction, then revok
   expect(view.getByTestId('StandardHardwareSigningNotice')).toBeTruthy();
   expect(view.getByText(/XBT-only protection is off for this send/)).toBeTruthy();
 
-  mockRoute.params = { ...mockRoute.params, deepLinkPSBT: signed };
+  mockRoute.params = { deepLinkPSBT: signed };
   view.rerender(<PsbtWithHardwareWallet />);
   await waitFor(() => expect(view.getByTestId('SignedTransactionHex').props.value).toBe(tx.toHex()));
   expect(auth).toHaveBeenCalledWith(request);

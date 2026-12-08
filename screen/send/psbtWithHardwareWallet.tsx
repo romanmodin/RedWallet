@@ -35,10 +35,12 @@ const PsbtWithHardwareWallet = () => {
   const { isBiometricUseCapableAndEnabled } = useBiometrics();
   const navigation = useExtendedNavigation();
   const route = useRoute<RouteProp<SendDetailsStackParamList, 'PsbtWithHardwareWallet'>>();
-  const { walletID, memo, psbt, deepLinkPSBT, launchedBy } = route.params;
+  // Opening a signed file can replace the navigation params with just its payload.
+  // Only the wallet and PSBT from the original review may authorize that return.
+  const { walletID, memo, psbt, launchedBy } = useRef(route.params).current;
+  const { deepLinkPSBT } = route.params;
   const wallet = wallets.find(w => w.getID() === walletID) as WatchOnlyWallet;
-  const routeParamsPSBT = useRef(route.params.psbt);
-  const skippedReplayCheck = wallet?.type === WatchOnlyWallet.type && wallet.replayCheckSkippedFor(routeParamsPSBT.current);
+  const skippedReplayCheck = wallet?.type === WatchOnlyWallet.type && wallet.replayCheckSkippedFor(psbt);
   const initiallySkippedReplayCheck = useRef(skippedReplayCheck);
   const standardXbt = wallet?.type === WatchOnlyWallet.type && (skippedReplayCheck || wallet.getHardwareSigningMode() === 'standard');
   const routeParamsTXHex = route.params.txhex;
@@ -74,18 +76,18 @@ const PsbtWithHardwareWallet = () => {
   });
 
   useEffect(() => {
-    const request = routeParamsPSBT.current;
+    const request = psbt;
     return () => {
       if (request && wallet?.type === WatchOnlyWallet.type) wallet.cancelStandardSignerOnce(request);
     };
-  }, [wallet]);
+  }, [psbt, wallet]);
 
   const _combinePSBT = useCallback(
     (receivedPSBT: bitcoin.Psbt | string): bitcoin.Transaction | undefined => {
-      if (!routeParamsPSBT.current || !wallet) throw new Error(loc.send.no_tx_signing_in_progress);
-      return wallet.combinePsbt(routeParamsPSBT.current, receivedPSBT);
+      if (!psbt || !wallet) throw new Error(loc.send.no_tx_signing_in_progress);
+      return wallet.combinePsbt(psbt, receivedPSBT);
     },
-    [wallet],
+    [psbt, wallet],
   );
 
   const onBarScanned = useCallback(
@@ -141,10 +143,10 @@ const PsbtWithHardwareWallet = () => {
       }
     } else if (routeParamsTXHex) {
       setTxHex(routeParamsTXHex);
-    } else if (!routeParamsPSBT.current) {
+    } else if (!psbt) {
       presentAlert({ message: loc.send.no_tx_signing_in_progress });
     }
-  }, [_combinePSBT, deepLinkPSBT, routeParamsTXHex]);
+  }, [_combinePSBT, deepLinkPSBT, psbt, routeParamsTXHex]);
 
   const replayWarning = skippedReplayCheck
     ? 'XBT-only protection is off for this send. This payment could also be replayed on the SHA-256 chain.'
@@ -155,7 +157,7 @@ const PsbtWithHardwareWallet = () => {
     setIsLoading(true);
     let removeOneSendListeners: (() => void) | undefined;
     try {
-      const request = routeParamsPSBT.current;
+      const request = psbt;
       if (!txHex || !request) throw new Error('No reviewed signing request available');
       if (initiallySkippedReplayCheck.current) {
         // Leaving this review while authorization or XBT funding checks are in
@@ -269,7 +271,7 @@ const PsbtWithHardwareWallet = () => {
     return (
       <View style={[styles.rootPadding, stylesHook.rootPadding]}>
         <BlueCard style={[styles.hexWrap, stylesHook.hexWrap]}>
-          {wallet instanceof BtcWatchOnlyWallet && routeParamsPSBT.current && (
+          {wallet instanceof BtcWatchOnlyWallet && psbt && (
             <BlueText testID="BtcSignedTransactionReview">{'Signature verified\n\n' + btcReview}</BlueText>
           )}
           {replayWarning && <BlueText>{replayWarning}</BlueText>}
@@ -344,9 +346,9 @@ const PsbtWithHardwareWallet = () => {
   let btcReview = '';
   if (wallet instanceof BtcWatchOnlyWallet) {
     try {
-      if (!routeParamsPSBT.current) throw new Error('No current signing request.');
-      btcReview = wallet.getSigningReview(routeParamsPSBT.current);
-      if (txHex) wallet.acceptSignedTransaction(txHex, routeParamsPSBT.current);
+      if (!psbt) throw new Error('No current signing request.');
+      btcReview = wallet.getSigningReview(psbt);
+      if (txHex) wallet.acceptSignedTransaction(txHex, psbt);
     } catch {
       return (
         <BlueCard>
