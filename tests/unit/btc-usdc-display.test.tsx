@@ -64,6 +64,7 @@ test.each([BtcSegwitBech32Wallet, BtcWatchOnlyWallet])(
     const onPress = jest.fn();
     const view = render(<WalletCarouselItem item={wallet} hideBalance={false} onPress={onPress} animationsEnabled={false} />);
     expect(view.getByTestId('WalletBtcUsdcEstimate')).toHaveTextContent('≈ 6,172.84 USDC');
+    expect(view.getByTestId('WalletBtcUsdcEstimate')).not.toHaveTextContent(/Coinbase/);
     view.rerender(<WalletCarouselItem item={wallet} hideBalance onPress={onPress} animationsEnabled={false} />);
     expect(view.queryByTestId('WalletBtcUsdcEstimate')).toBeNull();
   },

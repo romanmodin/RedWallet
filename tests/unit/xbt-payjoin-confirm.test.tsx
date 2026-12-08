@@ -1,12 +1,14 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import Confirm from '../../screen/send/Confirm';
+import { BtcSegwitBech32Wallet } from '../../class/wallets/btc-segwit-bech32-wallet';
+import { createCoinbaseBtcUsdcPriceQuote, type BtcUsdcPriceQuote } from '../../blue_modules/btc-usdc-price';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { HDSegwitBech32Wallet } from '../../class/wallets/hd-segwit-bech32-wallet';
 import loc from '../../loc';
 import fixture from '../fixtures/xbt-knots-regtest-acceptance.json';
 
-const mockWallets: (XbtSegwitBech32Wallet | HDSegwitBech32Wallet)[] = [];
+const mockWallets: (XbtSegwitBech32Wallet | HDSegwitBech32Wallet | BtcSegwitBech32Wallet)[] = [];
 const mockRoute = {
   params: {
     recipients: [],
@@ -25,6 +27,7 @@ const mockNavigation = {
   setOptions: jest.fn(),
   goBack: jest.fn(),
 };
+let mockBtcPrice: BtcUsdcPriceQuote | null = null;
 const mockConnect = jest.fn();
 const mockAlert = jest.fn();
 
@@ -39,7 +42,7 @@ jest.mock('../../hooks/context/useStorage', () => ({
   useStorage: () => ({ wallets: mockWallets }),
 }));
 jest.mock('../../hooks/context/useSettings', () => ({
-  useSettings: () => ({ isElectrumDisabled: false }),
+  useSettings: () => ({ isElectrumDisabled: false, btcUsdcPriceQuote: mockBtcPrice }),
 }));
 jest.mock('../../hooks/useBiometrics', () => ({
   useBiometrics: () => ({ isBiometricUseCapableAndEnabled: async () => false }),
@@ -120,4 +123,22 @@ it('requires high-fee approval before accessing the network', async () => {
   fireEvent.press(view.getByText(loc.send.confirm_sendNow));
   await waitFor(() => expect(mockFeeConfirm).toHaveBeenCalledWith('High transaction fee', expect.any(String)));
   expect(mockConnect).not.toHaveBeenCalled();
+});
+
+it('displays the latest Coinbase estimate on SHA-256 review without changing recipient or fee amounts when the quote changes', () => {
+  const wallet = new BtcSegwitBech32Wallet();
+  jest.spyOn(wallet, 'getID').mockReturnValue('btc-test');
+  mockWallets.splice(0, mockWallets.length, wallet);
+  Object.assign(mockRoute.params, { walletID: 'btc-test', fee: 0.00001, recipients: [{ value: 1_000_000 }], payjoinUrl: undefined });
+  mockBtcPrice = createCoinbaseBtcUsdcPriceQuote('50000', Date.now());
+  const view = render(<Confirm />);
+  expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent(/≈ 500\.00 USDC/);
+  expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent(/Coinbase market estimate/);
+  const feeText = view.getByTestId('TransactionFee').props.children;
+  mockBtcPrice = createCoinbaseBtcUsdcPriceQuote('60000', Date.now());
+  view.rerender(<Confirm />);
+  expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent(/≈ 600\.00 USDC/);
+  expect(view.getByTestId('TransactionValue')).toHaveTextContent('0.01');
+  expect(view.getByTestId('TransactionFee').props.children).toEqual(feeText);
+  view.unmount();
 });

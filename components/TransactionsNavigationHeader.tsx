@@ -219,7 +219,7 @@ const TransactionsNavigationHeader: React.FC<TransactionsNavigationHeaderProps> 
           </View>
           {!hideBalance &&
             (isBtcWallet(wallet) ? (
-              <BtcUsdcEstimate satoshis={currentBalance} style={styles.priceEstimate} testID="WalletHeaderBtcUsdcEstimate" />
+              <BtcUsdcEstimate showSource satoshis={currentBalance} style={styles.priceEstimate} testID="WalletHeaderBtcUsdcEstimate" />
             ) : (
               <XbtFiatEstimate satoshis={currentBalance} style={styles.priceEstimate} />
             ))}

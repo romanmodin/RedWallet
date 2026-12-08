@@ -170,7 +170,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
           {refreshing && <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>Refreshing quote…</Text>}
           {validSats &&
             (asset === 'BTC' ? (
-              <BtcUsdcEstimate satoshis={sats.toNumber()} style={[styles.caption, { color: colors.alternativeTextColor }]} />
+              <BtcUsdcEstimate showSource satoshis={sats.toNumber()} style={[styles.caption, { color: colors.alternativeTextColor }]} />
             ) : (
               <XbtFiatEstimate satoshis={sats.toNumber()} style={styles.caption} />
             ))}
