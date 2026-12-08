@@ -1942,7 +1942,7 @@ export async function broadcastStandardHardware(
   assertStillAuthorized: () => void,
   skipReplayCheck = false,
 ): Promise<string> {
-  assertStandardHardwareReleased();
+  assertStandardHardwareReleased(skipReplayCheck);
   assertStandardHardwareResult(hex, request);
   const client = mainClient;
   const generation = disconnectGeneration;

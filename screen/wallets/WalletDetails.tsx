@@ -1,5 +1,4 @@
 import { isXbtAccount } from '../../blue_modules/xbt-account-groups';
-import { STANDARD_HARDWARE_RELEASE_ENABLED } from '../../class/xbt/standard-hardware';
 import { BtcWatchOnlyWallet } from '../../class/wallets/btc-watch-only-wallet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -737,13 +736,12 @@ const WalletDetails: React.FC = () => {
                   bottomDivider
                 />
               )}
-              {STANDARD_HARDWARE_RELEASE_ENABLED &&
-                wallet instanceof WatchOnlyWallet &&
+              {wallet instanceof WatchOnlyWallet &&
                 wallet.type === WatchOnlyWallet.type &&
                 wallet._hdWalletInstance instanceof XbtSegwitBech32Wallet && (
                   <SettingsListItem
                     title="Standard hardware signing (Keystone)"
-                    subtitle="Native SegWit only · verified coin separation required"
+                    subtitle="Native SegWit only · XBT-only protection is required by default"
                     switch={{
                       value: hardwareMode === 'standard',
                       testID: 'XbtStandardHardwareSwitch',
@@ -752,7 +750,7 @@ const WalletDetails: React.FC = () => {
                           enabled &&
                           !(await confirm(
                             'Standard hardware signing',
-                            'Enable this only for your Keystone. Your device will sign with 0x01. RedWallet traces confirmed Native SegWit funding and change back to Unified funding with a conflicting SHA-256 spend, before signing and again before broadcast. This uses Blockstream and mempool.space over HTTPS and reveals public transaction IDs and your IP to those services. Their agreement is trusted for the current SHA-256 chain; RedWallet does not validate that chain locally. Missing evidence or unavailable services will block sending. Taproot and replacement sends are not supported in this mode.',
+                            'Enable this only for your Keystone. Your device will sign Native SegWit PSBTs with 0x01. RedWallet normally requires verified XBT-only coin separation before signing and broadcast. If that evidence is unavailable, an explicit one-transaction override can be selected on the Send screen; it resets after that transaction. Taproot and replacement sends are not supported in this mode.',
                           ))
                         )
                           return;
