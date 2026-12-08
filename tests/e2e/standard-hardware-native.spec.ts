@@ -158,14 +158,18 @@ async function exerciseOneSend(fixture: StandardHardwareNativeFixture, observed:
   assert.deepEqual(fixture.transport.broadcasts, []);
   observed.standardSignatureReturned = true;
   await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
-  await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
-  await waitForId('SendSuccessDone', 60000);
+  try {
+    await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
+    await waitForId('SendSuccessDone', 60000);
+  } finally {
+    observed.broadcastCount = fixture.transport.broadcasts.length;
+    observed.oneSendExplorerReads = fixture.explorerRequests.length - proofReads;
+    observed.returnedBytesMatched = returned === expected.toHex();
+  }
   assert.deepEqual(fixture.transport.broadcasts, [returned]);
   assert((await fixture.knots.rpc('getrawmempool')).includes(expected.getId()));
   assert.equal(fixture.explorerRequests.length, proofReads);
   observed.disposableXbtMempoolTxid = expected.getId();
-  observed.oneSendExplorerReads = fixture.explorerRequests.length - proofReads;
-  observed.broadcastCount = fixture.transport.broadcasts.length;
   copyFileSync(await device.takeScreenshot('one-send-success'), path.join(artifacts, 'one-send-success.png'));
 
   // Start a new send from the normal wallet screen after the completed payment.
