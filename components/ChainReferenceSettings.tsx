@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, TextInput, View, StyleSheet } from 'react-native';
+import { Alert, NativeModules, TextInput, View, StyleSheet } from 'react-native';
 import { getHomeReference, setHomeReference } from '../blue_modules/chain-freshness';
 import Button from './Button';
 import { SettingsFootnote, SettingsSection, settingsCardContent } from './SettingsSection';
@@ -20,6 +20,15 @@ export default function ChainReferenceSettings() {
       mounted = false;
     };
   }, []);
+  const referenceEditor = NativeModules.RedWalletSeparationHTTP?.editXbtReference;
+  const editIndependentReference = async () => {
+    try {
+      const message = await referenceEditor();
+      if (message) Alert.alert('Independent XBT node', message);
+    } catch (error) {
+      Alert.alert('Reference not saved', error instanceof Error ? error.message : 'Unable to check the node.');
+    }
+  };
   const save = async () => {
     setSaving(true);
     try {
@@ -59,6 +68,9 @@ export default function ChainReferenceSettings() {
           block your receiving address. Clear the field to remove the optional reference.
         </SettingsFootnote>
         <Button title="Save chain reference" testID="SaveKnotsReference" disabled={saving} onPress={save} />
+        {typeof referenceEditor === 'function' && (
+          <Button title="Independent node for coin-origin checks" testID="EditIndependentXbtTip" onPress={editIndependentReference} />
+        )}
       </View>
     </SettingsSection>
   );

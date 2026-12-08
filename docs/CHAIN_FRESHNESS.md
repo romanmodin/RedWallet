@@ -14,7 +14,7 @@ Host it behind your existing HTTPS proxy, preserving authentication/other routes
 
 ## Independent tip for mined-coin ancestry (iPhone qualification)
 
-The experimental cold-wallet Send path needs a fresh height and block hash from a separately operated, fully validating XBT node. The network settings above configure the wallet's advisory indicator. The iPhone qualification build reads its independent tip endpoint separately from `RedWalletIndependentXbtTipURL`. An unconfigured endpoint leaves the mined-coin proof unavailable.
+The experimental cold-wallet Send path needs a fresh height and block hash from a separately operated, fully validating XBT node. The network settings above configure the wallet's advisory indicator. On iPhone, open the chain indicator → Node settings (or Settings → Network → XBT Electrum), then choose **Independent node for coin-origin checks**. Test and save a separately operated HTTPS endpoint. The native editor saves it only after a successful challenge. Restart the app to apply the change. Clearing the personal reference restores the build’s `RedWalletIndependentXbtTipURL` default on restart. A successful endpoint check establishes connectivity and challenge support; operator independence still needs verification. An unconfigured endpoint leaves the mined-coin proof unavailable.
 
 The native client sends an HTTPS GET to the configured root or `/chain-reference` with only `tip=1` and a fresh 32-character lowercase hexadecimal `challenge`. The operator returns the current integer height, the 64-character lowercase hexadecimal best-block hash, and the same challenge together in one JSON object of at most 256 bytes. For example, using synthetic values:
 

@@ -276,7 +276,7 @@ const DetailViewStackScreensStack = () => {
     const showUpdating = !isElectrumDisabled && isUpdating;
 
     const renderHeaderLeft = () => {
-      if (!showOffline) return React.createElement(WalletNetworkIndicator, chainFreshness);
+      if (!showOffline) return React.createElement(WalletNetworkIndicator, { ...chainFreshness, openSettings: navigateToElectrumSettings });
       if (showOffline) {
         const offlineBg = theme.dark ? theme.colors.darkGray : '#000000';
         return React.createElement(OfflineModePill, {

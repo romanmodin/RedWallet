@@ -112,3 +112,16 @@ it('replaces the verified checkmark with a decorative LED and removes it when ve
     expect(s.queryByTestId('ChainVerifiedLED', { includeHiddenElements: true })).toBeNull();
   }
 });
+
+it('opens node settings from the indicator without triggering a chain lookup', () => {
+  const alert = jest.spyOn(Alert, 'alert');
+  const settings = jest.fn();
+  const retry = jest.fn();
+  const rendered = render(<Indicator status={verified} retry={retry} openSettings={settings} />);
+  fireEvent.press(rendered.getByTestId('ChainFreshnessIndicator'));
+  const button = alert.mock.calls[0][2]?.find(action => action.text === 'Node settings');
+  expect(button).toBeDefined();
+  button!.onPress!();
+  expect(settings).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
+});

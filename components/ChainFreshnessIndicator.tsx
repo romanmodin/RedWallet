@@ -73,7 +73,15 @@ export function useChainFreshness(disabled: boolean) {
   return { status, retry: run };
 }
 
-export default function ChainFreshnessIndicator({ status, retry }: { status: ChainStatus; retry: () => void }) {
+export default function ChainFreshnessIndicator({
+  status,
+  retry,
+  openSettings,
+}: {
+  status: ChainStatus;
+  retry: () => void;
+  openSettings?: () => void;
+}) {
   const { width, fontScale } = useWindowDimensions();
   const ledScale = Math.max(0.8, fontScale);
   const maxWidth = Math.max(140, Math.min(250, width - 175));
@@ -89,6 +97,7 @@ export default function ChainFreshnessIndicator({ status, retry }: { status: Cha
       [
         { text: 'Close', style: 'cancel' },
         { text: 'Retry', onPress: retry },
+        ...(openSettings ? [{ text: 'Node settings', onPress: openSettings }] : []),
       ],
     );
   };
