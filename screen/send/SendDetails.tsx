@@ -119,6 +119,8 @@ const SendDetails = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [skipReplayCheckOnce, setSkipReplayCheckOnce] = useState(false);
   const [wallet, setWallet] = useState<TWallet | null>(null);
+  const standardHardware =
+    wallet?.type === WatchOnlyWallet.type && wallet instanceof WatchOnlyWallet && wallet.getHardwareSigningMode() === 'standard';
   const payjoinAllowed = supportsPayjoin(wallet);
   const payjoinUrl = getPayjoinUrl(wallet, route.params?.payjoinUrl);
   const { isVisible } = useKeyboard();
@@ -127,6 +129,11 @@ const SendDetails = () => {
   const [networkTransactionFeesIsLoading, setNetworkTransactionFeesIsLoading] = useState(false);
   const [customFee, setCustomFee] = useState<string | null>(null);
   const [selectedPresetFeeRate, setSelectedPresetFeeRate] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSkipReplayCheckOnce(false);
+  }, [wallet]);
+
   const [feePrecalc, setFeePrecalc] = useState<IFee>({
     current: null,
     slowFee: null,
@@ -1527,34 +1534,31 @@ const SendDetails = () => {
           <ActivityIndicator />
         ) : (
           <Button
-            onPress={() => createTransaction(skipReplayCheckOnce)}
+            onPress={() => createTransaction(standardHardware && skipReplayCheckOnce)}
             disabled={isDisabled}
             title={loc.send.details_next}
             testID="CreateTransactionButton"
           />
         )}
-        {!isLoading &&
-          wallet?.type === WatchOnlyWallet.type &&
-          wallet instanceof WatchOnlyWallet &&
-          wallet.getHardwareSigningMode() === 'standard' && (
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: skipReplayCheckOnce, disabled: isDisabled }}
-              disabled={isDisabled}
-              onPress={() => setSkipReplayCheckOnce(value => !value)}
-              style={styles.replayOverride}
-              testID="SkipReplayCheckOnce"
+        {!isLoading && standardHardware && (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: skipReplayCheckOnce, disabled: isDisabled }}
+            disabled={isDisabled}
+            onPress={() => setSkipReplayCheckOnce(value => !value)}
+            style={styles.replayOverride}
+            testID="SkipReplayCheckOnce"
+          >
+            <View
+              style={[styles.replayOverrideBox, stylesHook.replayOverrideBox, skipReplayCheckOnce && stylesHook.replayOverrideBoxChecked]}
             >
-              <View
-                style={[styles.replayOverrideBox, stylesHook.replayOverrideBox, skipReplayCheckOnce && stylesHook.replayOverrideBoxChecked]}
-              >
-                {skipReplayCheckOnce && <Text style={stylesHook.replayOverrideCheck}>✓</Text>}
-              </View>
-              <Text style={[styles.replayOverrideLabel, stylesHook.replayOverrideLabel]}>
-                Disable XBT-only replay protection for this transaction
-              </Text>
-            </Pressable>
-          )}
+              {skipReplayCheckOnce && <Text style={stylesHook.replayOverrideCheck}>✓</Text>}
+            </View>
+            <Text style={[styles.replayOverrideLabel, stylesHook.replayOverrideLabel]}>
+              Disable XBT-only replay protection for this transaction
+            </Text>
+          </Pressable>
+        )}
       </View>
     );
   };
