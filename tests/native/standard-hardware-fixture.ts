@@ -265,6 +265,27 @@ export class StandardHardwareNativeFixture {
     return result;
   }
 
+  /** The replayable, larger fixture coin belongs to account child 0/1. */
+  signLargerStandard(request: bitcoin.Psbt) {
+    assert.equal(request.inputCount, 1);
+    const txInput = request.txInputs[0];
+    assert.equal(Buffer.from(txInput.hash).reverse().toString('hex'), this.largerOutpoint.txid);
+    assert.equal(txInput.index, this.largerOutpoint.vout);
+    const input = request.data.inputs[0];
+    assert.equal(Buffer.from(input.nonWitnessUtxo!).toString('hex'), this.ancestor.toHex());
+    assert.equal(input.sighashType, bitcoin.Transaction.SIGHASH_ALL);
+    assert(!input.partialSig && !input.finalScriptWitness);
+    const origin = input.bip32Derivation![0];
+    assert.equal(Buffer.from(origin.masterFingerprint).toString('hex'), '73c5da0a');
+    assert.equal(origin.path, "m/84'/0'/0'/0/1");
+    const signer = account.derivePath('0/1');
+    assert.deepEqual(Buffer.from(origin.pubkey), Buffer.from(signer.publicKey));
+    assert(request.txOutputs.some(out => out.address === PUBLIC_RECIPIENT && out.value === 100000n));
+    const fee = this.ancestor.outs[this.largerOutpoint.vout].value - request.txOutputs.reduce((sum, out) => sum + out.value, 0n);
+    assert(fee > 0n && fee < 5000n);
+    return request.clone().signInput(0, signer);
+  }
+
   async reorg(remove: boolean) {
     await this.core.rpc(remove ? 'invalidateblock' : 'reconsiderblock', [this.conflictBlock.hash]);
   }

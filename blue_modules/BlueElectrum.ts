@@ -1,6 +1,8 @@
+import { UnknownBroadcastOutcome } from '../class/btc/broadcast-error';
 import { verifyPublicFundingSeparation } from '../class/xbt/separation-service';
 import {
   assertStandardHardwareReleased,
+  assertStandardHardwareSendAvailable,
   assertStandardHardwareResult,
   requestFundingInputs,
   verifyStandardHardwareFunding,
@@ -18,6 +20,7 @@ import { parseVerifiedParentTransaction } from '../class/xbt/verified-transactio
 import { isCoinbaseTransaction } from '../class/xbt/coinbase-maturity';
 import { sha256 as _sha256 } from '@noble/hashes/sha256';
 
+import type { WatchOnlyWallet } from '../class/wallets/watch-only-wallet';
 import type { LegacyWallet as LegacyWalletT } from '../class/wallets/legacy-wallet';
 import type { SegwitBech32Wallet as SegwitBech32WalletT } from '../class/wallets/segwit-bech32-wallet';
 import type { SegwitP2SHWallet as SegwitP2SHWalletT } from '../class/wallets/segwit-p2sh-wallet';
@@ -1941,15 +1944,27 @@ export async function broadcastStandardHardware(
   request: Psbt,
   assertStillAuthorized: () => void,
   skipReplayCheck = false,
+  wallet?: WatchOnlyWallet,
 ): Promise<string> {
-  assertStandardHardwareReleased();
-  assertStandardHardwareResult(hex, request);
   const client = mainClient;
   const generation = disconnectGeneration;
-  if (!client) throw new Error('Electrum client is not connected');
+  // The wallet holds the reviewed request and signed bytes in memory. A bare
+  // skip flag (including one supplied by an importer) cannot authorize a send.
+  let assertOneSend: (() => void) | undefined;
+  if (skipReplayCheck) {
+    assertStandardHardwareSendAvailable(true);
+    const { assertReviewedOneSend } = await import('../class/wallets/watch-only-wallet');
+    assertOneSend = () => assertReviewedOneSend(wallet, request, hex);
+    assertOneSend();
+  } else {
+    assertStandardHardwareReleased();
+  }
+  const reviewed = assertStandardHardwareResult(hex, request);
+  if (!client || !isConnected()) throw new Error('Electrum client is not connected');
   const assertCurrent = () => {
     assertStillAuthorized();
-    if (client !== mainClient || generation !== disconnectGeneration)
+    assertOneSend?.();
+    if (client !== mainClient || generation !== disconnectGeneration || !isConnected())
       throw new Error('Electrum connection changed during protection verification');
   };
   const checked = async <T>(read: () => Promise<T>): Promise<T> => {
@@ -1964,10 +1979,23 @@ export async function broadcastStandardHardware(
       raw: ids => checked(() => multiGetTransactionByTxid(ids, false)),
       history: addresses => checked(() => multiGetHistoryByAddress(addresses)),
       tip: () => checked(() => getReportedBlockTip(true)),
-      separation: parents => verifyPublicFundingSeparation(parents, assertCurrent),
+      separation: skipReplayCheck ? undefined : parents => verifyPublicFundingSeparation(parents, assertCurrent),
     },
     skipReplayCheck,
   );
   assertCurrent();
-  return client.blockchainTransaction_broadcast(hex);
+  if (!skipReplayCheck) return client.blockchainTransaction_broadcast(hex);
+
+  let returnedId: string;
+  try {
+    returnedId = await boundedRequest<string>(client.blockchainTransaction_broadcast(hex), 20000);
+  } catch (error) {
+    // electrum-client rejects with the JSON-RPC error object for a server
+    // rejection, and an Error for socket closure or timeout after submission.
+    if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'number')
+      throw new Error('The XBT server rejected the transaction. Return to Send to review it again.');
+    throw new UnknownBroadcastOutcome('XBT');
+  }
+  if (returnedId !== reviewed.getId()) throw new UnknownBroadcastOutcome('XBT');
+  return returnedId;
 }

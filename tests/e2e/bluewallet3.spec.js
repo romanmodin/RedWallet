@@ -1,3 +1,4 @@
+import { resetWalletTestApp } from './reset-wallet-test-app';
 import {
   dismissAlertByText,
   enterMnemonicText,
@@ -18,8 +19,7 @@ describe('RedWallet XBT watch-only import', () => {
       'tr([73c5da0a/86h/0h/0h]xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ/0/*)',
     ],
   ])('imports a %s public account with external signing disabled', async (format, descriptor) => {
-    await device.clearKeychain();
-    await device.launchApp({ delete: true, permissions: { notifications: 'NO', camera: 'YES' } });
+    await resetWalletTestApp(device, { permissions: { notifications: 'NO', camera: 'YES' } });
     await waitForWalletsList();
     await element(by.id('SettingsButton')).tap();
     await element(by.id('NetworkSettings')).tap();

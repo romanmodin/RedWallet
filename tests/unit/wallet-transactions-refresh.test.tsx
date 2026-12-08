@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshControl } from 'react-native';
+import { Alert, RefreshControl } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import presentAlert from '../../components/Alert';
@@ -41,7 +41,7 @@ jest.mock('../../blue_modules/BlueElectrum', () => ({
 }));
 jest.mock('../../hooks/context/useStorage', () => ({ useStorage: () => ({ wallets: mockWallets, saveToDisk: mockSave }) }));
 jest.mock('../../hooks/context/useSettings', () => ({ useSettings: () => ({ isElectrumDisabled: false }) }));
-jest.mock('../../hooks/useWalletSubscribe', () => ({ __esModule: true, default: () => mockWallet }));
+jest.mock('../../hooks/useWalletSubscribe', () => ({ __esModule: true, default: () => mockWallets[0] }));
 jest.mock('../../hooks/useExtendedNavigation', () => ({ useExtendedNavigation: () => mockNavigation }));
 jest.mock('../../hooks/useMenuElements', () => ({
   __esModule: true,
@@ -92,6 +92,76 @@ describe('WalletTransactions first-run refresh', () => {
     mockWallets.splice(0, mockWallets.length, mockWallet);
     (BlueElectrum.getPreferredServer as jest.Mock).mockResolvedValue(undefined);
     (BlueElectrum.ensureConnected as jest.Mock).mockResolvedValue(false);
+  });
+
+  it.each([
+    { enabled: false, oneSend: false, standardUnavailable: true },
+    { enabled: true, oneSend: false, standardUnavailable: true },
+    { enabled: false, oneSend: true, standardUnavailable: false },
+  ])(
+    'opens Send directly without enrolling a signer (saved flag=$enabled, one-send=$oneSend)',
+    async ({ enabled, oneSend, standardUnavailable }) => {
+      const wallet = {
+        ...mockWallet,
+        type: 'watchOnly',
+        isHd: () => true,
+        allowSend: () => false,
+        canUseStandardSignerOnce: () => oneSend,
+        isStandardHardwareSigningUnavailable: () => standardUnavailable,
+        useWithHardwareWalletEnabled: () => enabled,
+        setUseWithHardwareWalletEnabled: jest.fn(),
+      };
+      mockWallets[0] = wallet;
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      try {
+        const view = renderScreen();
+        await waitFor(() => expect(BlueElectrum.getPreferredServer).toHaveBeenCalled());
+        fireEvent.press(view.getByTestId('SendButton'));
+        expect(alert).not.toHaveBeenCalled();
+        expect(presentAlert).not.toHaveBeenCalled();
+        expect(mockNavigate).toHaveBeenCalledWith('SendDetailsRoot', { screen: 'SendDetails', params: { walletID: 'xbt-wallet' } });
+        expect(wallet.setUseWithHardwareWalletEnabled).not.toHaveBeenCalled();
+        expect(mockSave).not.toHaveBeenCalled();
+        view.unmount();
+      } finally {
+        alert.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    ['standard', 'standard Native SegWit signing with your Keystone'],
+    ['unified', 'XBT Unified Sighash 0x21'],
+  ])('asks before enabling the saved %s signing mode', async (mode, message) => {
+    const wallet = {
+      ...mockWallet,
+      type: 'watchOnly',
+      isHd: () => true,
+      canUseStandardSignerOnce: () => false,
+      isStandardHardwareSigningUnavailable: () => false,
+      getHardwareSigningMode: () => mode,
+      useWithHardwareWalletEnabled: () => false,
+      setUseWithHardwareWalletEnabled: jest.fn(),
+    };
+    mockWallets[0] = wallet;
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const view = renderScreen();
+      await waitFor(() => expect(BlueElectrum.getPreferredServer).toHaveBeenCalled());
+      fireEvent.press(view.getByTestId('SendButton'));
+      expect(alert.mock.calls[0][1]).toContain(message);
+      expect(wallet.setUseWithHardwareWalletEnabled).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      await act(async () => {
+        await alert.mock.calls[0][2]!.find(button => button.style === 'default')!.onPress!();
+      });
+      expect(wallet.setUseWithHardwareWalletEnabled).toHaveBeenCalledWith(true);
+      expect(mockSave).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith('SendDetailsRoot', { screen: 'SendDetails', params: { walletID: 'xbt-wallet' } });
+      view.unmount();
+    } finally {
+      alert.mockRestore();
+    }
   });
 
   it.each([undefined, { host: 'xbt.example' }])('keeps Receive usable without a complete configured server: %p', async server => {

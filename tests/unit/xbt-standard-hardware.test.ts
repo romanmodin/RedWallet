@@ -10,6 +10,7 @@ import { verifyStandardHardwareFunding, assertStandardHardwareResult } from '../
 jest.mock('../../class/xbt/separation-service', () => ({ verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()) }));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
+  STANDARD_HARDWARE_RELEASE_ENABLED: true,
   assertStandardHardwareReleased: jest.fn(),
 }));
 
@@ -57,6 +58,39 @@ it('derives the indexed internal change address when HD watch-only lookup falls 
   expect(watch.isHd()).toBe(true);
   expect(() => watch.getAddress()).toThrow('Should not be used in watch-only HD wallets');
   expect(changeAddressFallback(watch)).toBe(cold._getInternalAddressByIndex(3));
+});
+
+it('enrolls only the confirmed protected mode and restores the disabled Standard preference on save failure', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  expect(watch.getProtectedHardwareSigningMode()).toBe('standard');
+  const save = jest.fn(async () => {});
+  await expect(watch.enableProtectedHardwareSigning('unified', save)).rejects.toThrow('Signing mode changed');
+  expect(save).not.toHaveBeenCalled();
+  save.mockRejectedValueOnce(new Error('save failed'));
+  await expect(watch.enableProtectedHardwareSigning('standard', save)).rejects.toThrow('save failed');
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(false);
+  await watch.enableProtectedHardwareSigning('standard', save);
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(true);
+});
+
+it('discards a confirmed enrollment when a newer hardware setting wins during a successful save', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  let finishSave!: () => void;
+  const pendingSave = new Promise<void>(resolve => {
+    finishSave = resolve;
+  });
+  const enrollment = watch.enableProtectedHardwareSigning('standard', () => pendingSave);
+  watch.setHardwareSigningMode('unified');
+  finishSave();
+  await expect(enrollment).rejects.toThrow('Signing mode changed');
+  expect(watch.getHardwareSigningMode()).toBe('unified');
+  expect(watch.allowSend()).toBe(true);
 });
 
 it('verifies cryptographic Unified funding rather than a flag alone', async () => {
@@ -200,7 +234,7 @@ it('ignores late proof results after the wallet or signing mode changes', async 
 it('keeps the default host build closed to standard signing', () => {
   const production = jest.requireActual('../../class/xbt/standard-hardware');
   expect(production.STANDARD_HARDWARE_RELEASE_ENABLED).toBe(false);
-  expect(() => production.assertStandardHardwareReleased()).toThrow('coin separation');
+  expect(() => production.assertStandardHardwareReleased()).toThrow(production.STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
 });
 
 it('cannot treat a Unified witness as proof of a chain-exclusive txid', () => {
@@ -553,9 +587,22 @@ it('signs a previously blocked selection only for the reviewed opt-out send', as
   const tx = f.watch.combinePsbt(psbt, returned);
   const broadcast = jest.spyOn(BlueElectrum, 'broadcastStandardHardware').mockResolvedValue(tx.getId());
   await expect(f.watch.broadcastTx(tx.toHex())).resolves.toBe(true);
-  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true);
+  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true, f.watch);
   await expect(f.watch.createStandardHardwareSend(f.pool, f.targets, 1, f.change)).rejects.toThrow('unsupported funding signatures');
   expect(f.watch.replayCheckSkippedFor(psbt)).toBe(false);
+});
+
+it.each([
+  { height: 1000008, reason: '2 of the six XBT confirmations' },
+  { height: 0, reason: '0 of the six XBT confirmations' },
+  { height: 961639, reason: 'predates XBT activation' },
+  { height: 1000010, reason: 'could not confirm the selected coin' },
+])('explains the XBT funding condition for an explicit one-send exception at height $height', async ({ height, reason }) => {
+  const f = fixture();
+  f.histories[f.receive][0].height = height;
+  const separation = jest.fn();
+  await expect(verifyStandardHardwareFunding(f.coins, { ...f.source, separation }, true)).rejects.toThrow(reason);
+  expect(separation).not.toHaveBeenCalled();
 });
 
 it('still rejects mismatched selected amounts when the replay check is skipped', async () => {

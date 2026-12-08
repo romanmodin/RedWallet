@@ -2,6 +2,8 @@ import { verifyPublicFundingSeparation } from '../xbt/separation-service';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import {
   assertStandardHardwareReleased,
+  STANDARD_HARDWARE_ONE_SEND_ENABLED,
+  STANDARD_HARDWARE_RELEASE_ENABLED,
   FundingInput,
   FundingProof,
   UnsupportedFundingSignatures,
@@ -26,11 +28,29 @@ import { XbtSegwitBech32Wallet } from './xbt-segwit-bech32-wallet';
 import { assertSignedUnifiedTransactionMatchesPsbt, finalizeUnifiedP2wpkhInput, SIGHASH_ALL_UNIFIED } from '../xbt/unified-psbt';
 
 const bip32 = BIP32Factory(ecc);
-const pendingSigningRequests = new WeakMap<WatchOnlyWallet, string>();
+type SigningRequest = {
+  encoded: string;
+  approvedHex?: string;
+  mode: 'unified' | 'standard' | 'standard-once';
+};
+const pendingSigningRequests = new WeakMap<WatchOnlyWallet, SigningRequest>();
 const standardBroadcastsInFlight = new WeakSet<WatchOnlyWallet>();
 const proofGeneration = new WeakMap<WatchOnlyWallet, object>();
+const hardwareSettingsRevision = new WeakMap<WatchOnlyWallet, object>();
 const standardFunding = new WeakMap<WatchOnlyWallet, FundingProof>();
-const approvedExternalTransactions = new WeakMap<WatchOnlyWallet, string>();
+
+// A transport caller cannot authorize a skipped replay check with a bare boolean.
+export function assertReviewedOneSend(wallet: WatchOnlyWallet | undefined, request: bitcoin.Psbt, hex: string): void {
+  if (
+    !wallet ||
+    !standardBroadcastsInFlight.has(wallet) ||
+    !wallet.canUseStandardSignerOnce() ||
+    !wallet.replayCheckSkippedFor(request) ||
+    pendingSigningRequests.get(wallet)?.approvedHex !== hex
+  ) {
+    throw new Error('Signing request changed; review this one-send exception again');
+  }
+}
 
 export class WatchOnlyWallet extends LegacyWallet {
   static readonly type = 'watchOnly';
@@ -52,16 +72,70 @@ export class WatchOnlyWallet extends LegacyWallet {
     return this.xbt_hardware_signing_mode === 'standard' ? 'standard' : 'unified';
   }
 
+  isStandardHardwareSigningUnavailable() {
+    return this.type === WatchOnlyWallet.type && this.getHardwareSigningMode() === 'standard' && !STANDARD_HARDWARE_RELEASE_ENABLED;
+  }
+
+  canUseStandardSignerOnce() {
+    return (
+      (STANDARD_HARDWARE_ONE_SEND_ENABLED || STANDARD_HARDWARE_RELEASE_ENABLED) &&
+      this.type === WatchOnlyWallet.type &&
+      this.xbt_network === true &&
+      this._hdWalletInstance instanceof XbtSegwitBech32Wallet &&
+      this.isXbtSigningCompatible() &&
+      this.hasMasterFingerprint()
+    );
+  }
+
   setHardwareSigningMode(mode: 'unified' | 'standard') {
     if (mode === 'standard') assertStandardHardwareReleased();
     if (mode !== 'unified' && mode !== 'standard') throw new Error('Unknown signing mode');
     if (mode === 'standard' && (this.type !== WatchOnlyWallet.type || !(this._hdWalletInstance instanceof XbtSegwitBech32Wallet)))
       throw new Error('Standard XBT hardware signing currently requires Native SegWit');
     this.xbt_hardware_signing_mode = mode;
+    this.hardwareSettingsChanged();
+  }
+
+  private hardwareSettingsChanged() {
+    hardwareSettingsRevision.set(this, {});
     proofGeneration.set(this, {});
     standardFunding.delete(this);
     pendingSigningRequests.delete(this);
-    approvedExternalTransactions.delete(this);
+  }
+
+  getProtectedHardwareSigningMode(): 'unified' | 'standard' {
+    return this.getHardwareSigningMode() === 'standard' && !this.isStandardHardwareSigningUnavailable() ? 'standard' : 'unified';
+  }
+
+  async enableProtectedHardwareSigning(expectedMode: 'unified' | 'standard', save: () => Promise<void>) {
+    if (this.type !== WatchOnlyWallet.type || !this.isXbtSigningCompatible()) throw new Error('An XBT-compatible hardware account is required');
+    if (expectedMode !== this.getProtectedHardwareSigningMode()) throw new Error('Signing mode changed; review again');
+    const previous = {
+      xbt_hardware_signing_mode: this.xbt_hardware_signing_mode,
+      xbt_signer_enabled: this.xbt_signer_enabled,
+      xbt_network: this.xbt_network,
+      use_with_hardware_wallet: this.use_with_hardware_wallet,
+    };
+    let revision: object | undefined;
+    try {
+      this.setHardwareSigningMode(expectedMode);
+      this.setUseWithHardwareWalletEnabled(true);
+      revision = hardwareSettingsRevision.get(this);
+      await save();
+    } catch (error) {
+      // A later settings change takes precedence over a failed earlier save.
+      if (!revision || revision === hardwareSettingsRevision.get(this)) {
+        Object.assign(this, previous);
+        this.hardwareSettingsChanged();
+        this.init();
+      }
+      throw error;
+    }
+    const assertEnrollmentCurrent = () => {
+      if (revision !== hardwareSettingsRevision.get(this)) throw new Error('Signing mode changed; review again');
+    };
+    assertEnrollmentCurrent();
+    return assertEnrollmentCurrent;
   }
 
   async prepareStandardHardwareSigning(inputs: FundingInput[]) {
@@ -69,7 +143,6 @@ export class WatchOnlyWallet extends LegacyWallet {
     proofGeneration.set(this, generation);
     standardFunding.delete(this);
     pendingSigningRequests.delete(this);
-    approvedExternalTransactions.delete(this);
     if (this.getHardwareSigningMode() !== 'standard') return;
     const proof = await this.verifySigningInputs(inputs, generation);
     if (proofGeneration.get(this) !== generation) throw new Error('Signing mode changed; review again');
@@ -77,12 +150,11 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   private async verifySigningInputs(inputs: FundingInput[], generation: object, assertActive?: () => void, skipReplayCheck = false) {
-    assertStandardHardwareReleased();
-    if (!this.allowSend()) throw new Error('Enable hardware signing first');
+    this.assertStandardSendAllowed(skipReplayCheck);
     const assertCurrent = () => {
       assertActive?.();
-      if (proofGeneration.get(this) !== generation || this.getHardwareSigningMode() !== 'standard' || !this.allowSend())
-        throw new Error('Signing mode changed; review again');
+      if (proofGeneration.get(this) !== generation) throw new Error('Signing mode changed; review again');
+      this.assertStandardSendAllowed(skipReplayCheck);
     };
     assertCurrent();
     const proof = await verifyStandardHardwareFunding(
@@ -108,15 +180,42 @@ export class WatchOnlyWallet extends LegacyWallet {
     return proof;
   }
 
-  replayCheckSkippedFor(request?: bitcoin.Psbt | string) {
-    if (!request || !standardFunding.get(this)?.replayCheckSkipped) return false;
-    return pendingSigningRequests.get(this) === (typeof request === 'string' ? request : request.toBase64());
+  private assertStandardSendAllowed(once: boolean) {
+    if (once) {
+      if (!STANDARD_HARDWARE_ONE_SEND_ENABLED) assertStandardHardwareReleased();
+      if (!this.canUseStandardSignerOnce()) throw new Error('This XBT account cannot use standard signing for one send');
+      return;
+    }
+    assertStandardHardwareReleased();
+    if (this.getHardwareSigningMode() !== 'standard' || !this.allowSend()) throw new Error('Enable standard hardware signing first');
   }
 
-  private requireStandardProof(request: bitcoin.Psbt, requireFresh = true) {
-    assertStandardHardwareReleased();
+  replayCheckSkippedFor(request?: bitcoin.Psbt | string) {
+    const pending = pendingSigningRequests.get(this);
+    return (
+      !!request &&
+      pending?.mode === 'standard-once' &&
+      standardFunding.get(this)?.replayCheckSkipped === true &&
+      pending.encoded === (typeof request === 'string' ? request : request.toBase64())
+    );
+  }
+
+  cancelStandardSignerOnce(request?: bitcoin.Psbt | string) {
+    const pending = pendingSigningRequests.get(this);
+    if (pending?.mode !== 'standard-once' || (request && !this.replayCheckSkippedFor(request))) return;
+    proofGeneration.set(this, {});
+    pendingSigningRequests.delete(this);
+    standardFunding.delete(this);
+  }
+
+  private requireStandardProof(request: bitcoin.Psbt, requireFresh = true, once = false) {
+    this.assertStandardSendAllowed(once);
     const proof = standardFunding.get(this);
-    if (!proof || (requireFresh && (Date.now() < proof.checkedAt || Date.now() - proof.checkedAt > 300000)))
+    if (
+      !proof ||
+      !!proof.replayCheckSkipped !== once ||
+      (requireFresh && (Date.now() < proof.checkedAt || Date.now() - proof.checkedAt > 300000))
+    )
       throw new Error('Protection unverified: refresh and review the selected coins again');
     requestFundingInputs(request).forEach(input => {
       const raw = proof.parents[input.txid];
@@ -134,7 +233,6 @@ export class WatchOnlyWallet extends LegacyWallet {
   setSecret(secret: string): this {
     proofGeneration.set(this, {});
     standardFunding.delete(this);
-    approvedExternalTransactions.delete(this);
     pendingSigningRequests.delete(this);
     if (
       secret.trim().startsWith('tr(') &&
@@ -165,6 +263,7 @@ export class WatchOnlyWallet extends LegacyWallet {
   allowSend() {
     return (
       this.useWithHardwareWalletEnabled() &&
+      !this.isStandardHardwareSigningUnavailable() &&
       (this.getHardwareSigningMode() !== 'standard' || this._hdWalletInstance instanceof XbtSegwitBech32Wallet) &&
       (this._hdWalletInstance instanceof XbtSegwitBech32Wallet || this._hdWalletInstance instanceof XbtTaprootWallet)
     );
@@ -346,25 +445,23 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   combinePsbt(..._args: Parameters<THDWalletForWatchOnly['combinePsbt']>): ReturnType<THDWalletForWatchOnly['combinePsbt']> {
-    if (!this.allowSend()) throw new Error('Enable an XBT-compatible external signer first');
-    approvedExternalTransactions.delete(this);
+    const pending = pendingSigningRequests.get(this);
+    if (pending) delete pending.approvedHex;
+    if (pending?.mode !== 'standard-once' && !this.allowSend()) throw new Error('Enable an XBT-compatible external signer first');
     const [one, two] = _args;
     const expected = typeof one === 'string' ? bitcoin.Psbt.fromBase64(one) : one.clone();
-    if (this.getHardwareSigningMode() === 'standard') {
-      if (!(this._hdWalletInstance instanceof XbtSegwitBech32Wallet)) throw new Error('Standard mode requires Native SegWit');
-      if (pendingSigningRequests.get(this) !== expected.toBase64())
-        throw new Error('PSBT does not match the current reviewed signing request');
-      this.requireStandardProof(expected, false);
+    if (!pending || pending.encoded !== expected.toBase64()) throw new Error('PSBT does not match the current reviewed signing request');
+    if (pending.mode !== 'unified') {
+      this.requireStandardProof(expected, false, pending.mode === 'standard-once');
       const signed = typeof two === 'string' ? bitcoin.Psbt.fromBase64(two) : two.clone();
       const tx = combineStandardHardwareResult(expected, signed);
-      approvedExternalTransactions.set(this, tx.toHex());
+      pending.approvedHex = tx.toHex();
       return tx;
     }
+    if (!this.allowSend() || this.getHardwareSigningMode() !== 'unified') throw new Error('Enable an XBT-compatible external signer first');
     if (expected.data.inputs.some(input => input.sighashType !== SIGHASH_ALL_UNIFIED)) {
       throw new Error('Reviewed PSBT does not declare XBT Unified Sighash on every input');
     }
-    if (pendingSigningRequests.get(this) !== expected.toBase64())
-      throw new Error('PSBT does not match the current reviewed signing request');
     const signed = typeof two === 'string' ? bitcoin.Psbt.fromBase64(two) : two.clone();
     const taproot = this._hdWalletInstance instanceof XbtTaprootWallet;
     if (
@@ -405,46 +502,39 @@ export class WatchOnlyWallet extends LegacyWallet {
         ecc.verify(digest, key, signature),
       );
     }
-    approvedExternalTransactions.set(this, transaction.toHex());
+    pending.approvedHex = transaction.toHex();
     return transaction;
   }
 
-  async broadcastTx(..._args: Parameters<THDWalletForWatchOnly['broadcastTx']>): Promise<boolean> {
-    if (!this.allowSend() || !this._hdWalletInstance) throw new Error('Enable an XBT-compatible external signer first');
-    if (approvedExternalTransactions.get(this) !== _args[0])
+  async broadcastTx(hex: string): Promise<boolean> {
+    const pending = pendingSigningRequests.get(this);
+    if (!pending || !pending.approvedHex || pending.approvedHex !== hex)
       throw new Error('External transaction must match the verified signing request');
-    if (this.getHardwareSigningMode() === 'standard') {
+    if (pending.mode !== 'unified') {
       if (standardBroadcastsInFlight.has(this)) throw new Error('This transaction is already being submitted');
       standardBroadcastsInFlight.add(this);
+      const once = pending.mode === 'standard-once';
       try {
-        const encoded = pendingSigningRequests.get(this);
-        if (!encoded) throw new Error('Review the transaction again');
-        const request = bitcoin.Psbt.fromBase64(encoded);
-        const funding = this.requireStandardProof(request, false);
-        const tx = assertStandardHardwareResult(_args[0], request);
-        const result = await BlueElectrum.broadcastStandardHardware(
-          _args[0],
-          request,
-          () => {
-            if (
-              !this.allowSend() ||
-              this.getHardwareSigningMode() !== 'standard' ||
-              pendingSigningRequests.get(this) !== encoded ||
-              approvedExternalTransactions.get(this) !== _args[0]
-            )
-              throw new Error('Signing request changed during protection verification');
-          },
-          funding.replayCheckSkipped,
-        );
+        const request = bitcoin.Psbt.fromBase64(pending.encoded);
+        this.requireStandardProof(request, false, once);
+        const tx = assertStandardHardwareResult(hex, request);
+        const assertCurrent = () => {
+          if (pendingSigningRequests.get(this) !== pending || pending.approvedHex !== hex)
+            throw new Error('Signing request changed during protection verification');
+          this.assertStandardSendAllowed(once);
+        };
+        const result = await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined);
         if (result !== tx.getId()) throw new Error('Unexpected XBT broadcast response');
-        if (approvedExternalTransactions.get(this) === _args[0] && pendingSigningRequests.get(this) === encoded)
-          approvedExternalTransactions.delete(this);
+        if (pendingSigningRequests.get(this) === pending) delete pending.approvedHex;
         return true;
       } finally {
         standardBroadcastsInFlight.delete(this);
+        if (once && pendingSigningRequests.get(this) === pending) this.cancelStandardSignerOnce();
       }
     }
-    return this._hdWalletInstance.broadcastTx(_args[0]);
+    if (!this.allowSend() || this.getHardwareSigningMode() !== 'unified' || !this._hdWalletInstance)
+      throw new Error('Enable an XBT-compatible external signer first');
+    return this._hdWalletInstance.broadcastTx(hex);
   }
 
   /**
@@ -454,10 +544,10 @@ export class WatchOnlyWallet extends LegacyWallet {
   createTransaction(
     ..._args: Parameters<THDWalletForWatchOnly['createTransaction']>
   ): ReturnType<THDWalletForWatchOnly['createTransaction']> {
-    if (!this.allowSend() || !this._hdWalletInstance) throw new Error('Enable an XBT-compatible external signer first');
-    approvedExternalTransactions.delete(this);
-    const [utxos, targets, feeRate, changeAddress, sequence] = _args;
+    proofGeneration.set(this, {});
     pendingSigningRequests.delete(this);
+    if (!this.allowSend() || !this._hdWalletInstance) throw new Error('Enable an XBT-compatible external signer first');
+    const [utxos, targets, feeRate, changeAddress, sequence] = _args;
     const result = this._hdWalletInstance.createTransaction(
       utxos,
       targets,
@@ -477,7 +567,10 @@ export class WatchOnlyWallet extends LegacyWallet {
         });
       });
     }
-    pendingSigningRequests.set(this, result.psbt.toBase64());
+    pendingSigningRequests.set(this, {
+      encoded: result.psbt.toBase64(),
+      mode: this.getHardwareSigningMode(),
+    });
     return result;
   }
 
@@ -499,14 +592,14 @@ export class WatchOnlyWallet extends LegacyWallet {
       reviewFee: (fee: number) => Promise<boolean>;
     },
   ) {
-    assertStandardHardwareReleased();
-    approvedExternalTransactions.delete(this);
+    const once = retry?.skipReplayCheck === true;
     pendingSigningRequests.delete(this);
     standardFunding.delete(this);
     const generation = {};
     proofGeneration.set(this, generation);
+    this.assertStandardSendAllowed(once);
     const hd = this._hdWalletInstance;
-    if (!this.allowSend() || this.getHardwareSigningMode() !== 'standard' || !hd) throw new Error('Enable standard hardware signing first');
+    if (!hd) throw new Error('Missing signing account');
 
     const assertActive = () => {
       if (proofGeneration.get(this) !== generation || (retry && !retry.isActive())) throw new Error('Send request changed; review again');
@@ -518,9 +611,15 @@ export class WatchOnlyWallet extends LegacyWallet {
     let result = build(pool);
     let verified: FundingProof;
     try {
-      verified = await this.verifySigningInputs(requestFundingInputs(result.psbt), generation, assertActive, retry?.skipReplayCheck);
+      verified = await this.verifySigningInputs(requestFundingInputs(result.psbt), generation, assertActive, once);
     } catch (error) {
-      if (!(error instanceof UnsupportedFundingSignatures) || selected != null || !retry || targets.some(t => t.value === undefined))
+      if (
+        once ||
+        !(error instanceof UnsupportedFundingSignatures) ||
+        selected != null ||
+        !retry ||
+        targets.some(t => t.value === undefined)
+      )
         throw error;
       assertActive();
       if (performance.now() >= retryDeadline)
@@ -549,39 +648,48 @@ export class WatchOnlyWallet extends LegacyWallet {
     if (selected == null && result.inputs.some(coin => this.getUTXOMetadata(coin.txid, coin.vout).frozen))
       throw new Error('A selected coin was frozen; review the payment again');
     standardFunding.set(this, verified);
-    const proof = this.requireStandardProof(result.psbt);
+    const proof = this.requireStandardProof(result.psbt, true, once);
     result.psbt.txInputs.forEach((input, index) => {
       result.psbt.data.inputs[index].sighashType = bitcoin.Transaction.SIGHASH_ALL;
       result.psbt.updateInput(index, {
         nonWitnessUtxo: Buffer.from(proof.parents[Buffer.from(input.hash).reverse().toString('hex')], 'hex'),
       });
     });
-    pendingSigningRequests.set(this, result.psbt.toBase64());
+    pendingSigningRequests.set(this, {
+      encoded: result.psbt.toBase64(),
+      mode: once ? 'standard-once' : 'standard',
+    });
     return result;
   }
 
   /** Staged BIP84 builder: fee-action UI remains disabled pending native/node qualification. */
   createAuthenticatedRBFTransaction(txid: string, feeRate: number) {
     if (this.getHardwareSigningMode() === 'standard') throw new Error('Compatibility mode replacement is not supported');
-    approvedExternalTransactions.delete(this);
+    proofGeneration.set(this, {});
     pendingSigningRequests.delete(this);
     if (!this.allowSend() || !(this._hdWalletInstance instanceof XbtSegwitBech32Wallet)) {
       throw new Error('Enable an XBT-compatible BIP84 external signer first');
     }
     const result = this._hdWalletInstance.createAuthenticatedRBFTransaction(txid, feeRate, true, this.getMasterFingerprint());
-    pendingSigningRequests.set(this, result.psbt.toBase64());
+    pendingSigningRequests.set(this, {
+      encoded: result.psbt.toBase64(),
+      mode: 'unified',
+    });
     return result;
   }
 
   createRBFTransaction(...args: Parameters<XbtTaprootWallet['createRBFTransaction']>) {
     if (this.getHardwareSigningMode() === 'standard') throw new Error('Compatibility mode replacement is not supported');
-    approvedExternalTransactions.delete(this);
+    proofGeneration.set(this, {});
     pendingSigningRequests.delete(this);
     if (!this.allowSend() || !(this._hdWalletInstance instanceof XbtTaprootWallet)) {
       throw new Error('Enable an XBT-compatible Taproot external signer first');
     }
     const result = this._hdWalletInstance.createRBFTransaction(args[0], args[1], args[2], true, this.getMasterFingerprint());
-    pendingSigningRequests.set(this, result.psbt.toBase64());
+    pendingSigningRequests.set(this, {
+      encoded: result.psbt.toBase64(),
+      mode: 'unified',
+    });
     return result;
   }
 
@@ -596,7 +704,6 @@ export class WatchOnlyWallet extends LegacyWallet {
   setMasterFingerprint(fingerprint: number) {
     proofGeneration.set(this, {});
     standardFunding.delete(this);
-    approvedExternalTransactions.delete(this);
     pendingSigningRequests.delete(this);
     this.masterFingerprint = fingerprint;
   }
@@ -651,10 +758,8 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   setUseWithHardwareWalletEnabled(enabled: boolean) {
-    proofGeneration.set(this, {});
-    standardFunding.delete(this);
-    approvedExternalTransactions.delete(this);
-    pendingSigningRequests.delete(this);
+    if (enabled && this.isStandardHardwareSigningUnavailable()) assertStandardHardwareReleased();
+    this.hardwareSettingsChanged();
     if (enabled && !this.isXbtSigningCompatible())
       throw new Error('XBT external signing requires a BIP84 Native SegWit or BIP86 Taproot account');
     if (enabled) this.xbt_network = true;
