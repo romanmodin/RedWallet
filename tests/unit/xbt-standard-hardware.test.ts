@@ -60,6 +60,23 @@ it('derives the indexed internal change address when HD watch-only lookup falls 
   expect(changeAddressFallback(watch)).toBe(cold._getInternalAddressByIndex(3));
 });
 
+it('enrolls only the confirmed protected mode and restores the disabled Standard preference on save failure', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  expect(watch.getProtectedHardwareSigningMode()).toBe('standard');
+  const save = jest.fn(async () => {});
+  await expect(watch.enableProtectedHardwareSigning('unified', save)).rejects.toThrow('Signing mode changed');
+  expect(save).not.toHaveBeenCalled();
+  save.mockRejectedValueOnce(new Error('save failed'));
+  await expect(watch.enableProtectedHardwareSigning('standard', save)).rejects.toThrow('save failed');
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(false);
+  await watch.enableProtectedHardwareSigning('standard', save);
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(true);
+});
+
 it('verifies cryptographic Unified funding rather than a flag alone', async () => {
   const f = fixture();
   await expect(verifyStandardHardwareFunding(f.coins, f.source)).resolves.toHaveProperty('parents');

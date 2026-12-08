@@ -122,6 +122,8 @@
     "keystone_once_option": "Disable XBT-only replay protection for this transaction",
     "keystone_once_confirm": "Disable XBT-only protection for this send?",
     "keystone_once_risk": "Confirm the recipient expects XBT. If these coins also exist on the SHA-256 chain, someone could replay this payment there. Your next send will use protection again.",
+    "standard_enroll_title": "Enable protected Standard signing?",
+    "standard_enroll_body": "Confirm the recipient expects XBT. RedWallet will check coin separation before preparing a standard signature for your hardware wallet.",
     "unified_enroll_title": "Use XBT Unified signing?",
     "unified_enroll_body": "Enable protected signing for this wallet and confirm the recipient expects XBT. Your device must support Unified Sighash (0x21).",
     "provided_address_is_invoice": "This address appears to be for a Lightning invoice. Please, go to your Lightning wallet in order to make a payment for this invoice.",

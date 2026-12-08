@@ -104,22 +104,28 @@ export class WatchOnlyWallet extends LegacyWallet {
     approvedExternalTransactions.delete(this);
   }
 
-  async enableUnifiedHardwareSigning(save: () => Promise<void>) {
+  getProtectedHardwareSigningMode(): 'unified' | 'standard' {
+    return this.getHardwareSigningMode() === 'standard' && !this.isStandardHardwareSigningUnavailable() ? 'standard' : 'unified';
+  }
+
+  async enableProtectedHardwareSigning(expectedMode: 'unified' | 'standard', save: () => Promise<void>) {
+    if (this.type !== WatchOnlyWallet.type || !this.isXbtSigningCompatible()) throw new Error('An XBT-compatible hardware account is required');
+    if (expectedMode !== this.getProtectedHardwareSigningMode()) throw new Error('Signing mode changed; review again');
     const previous = {
       xbt_hardware_signing_mode: this.xbt_hardware_signing_mode,
       xbt_signer_enabled: this.xbt_signer_enabled,
       xbt_network: this.xbt_network,
       use_with_hardware_wallet: this.use_with_hardware_wallet,
     };
-    if (!this.isXbtSigningCompatible()) throw new Error('An XBT-compatible hardware account is required');
-    this.setHardwareSigningMode('unified');
-    this.setUseWithHardwareWalletEnabled(true);
-    const revision = hardwareSettingsRevision.get(this);
+    let revision: object | undefined;
     try {
+      this.setHardwareSigningMode(expectedMode);
+      this.setUseWithHardwareWalletEnabled(true);
+      revision = hardwareSettingsRevision.get(this);
       await save();
     } catch (error) {
       // A later settings change takes precedence over a failed earlier save.
-      if (revision === hardwareSettingsRevision.get(this)) {
+      if (!revision || revision === hardwareSettingsRevision.get(this)) {
         Object.assign(this, previous);
         this.hardwareSettingsChanged();
         this.init();

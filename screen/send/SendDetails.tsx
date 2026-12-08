@@ -719,11 +719,16 @@ const SendDetails = () => {
     }
 
     try {
-      const needsHardwareEnrollment = oneSendAvailable && wallet instanceof WatchOnlyWallet && !wallet.allowSend() && !skipReplayCheck;
+      const enrollmentMode =
+        oneSendAvailable && wallet instanceof WatchOnlyWallet && !wallet.allowSend() && !skipReplayCheck
+          ? wallet.getProtectedHardwareSigningMode()
+          : undefined;
       let confirmed: boolean;
       if (skipReplayCheck) {
         confirmed = await confirm(loc.send.keystone_once_confirm, loc.send.keystone_once_risk);
-      } else if (needsHardwareEnrollment) {
+      } else if (enrollmentMode === 'standard') {
+        confirmed = await confirm(loc.send.standard_enroll_title, loc.send.standard_enroll_body);
+      } else if (enrollmentMode === 'unified') {
         confirmed = await confirm(loc.send.unified_enroll_title, loc.send.unified_enroll_body);
       } else if (isBtcWallet(wallet)) {
         confirmed = await confirm(
@@ -738,8 +743,8 @@ const SendDetails = () => {
         setIsLoading(false);
         return;
       }
-      if (needsHardwareEnrollment && wallet instanceof WatchOnlyWallet) {
-        await wallet.enableUnifiedHardwareSigning(() => saveToDisk(false, true));
+      if (enrollmentMode && wallet instanceof WatchOnlyWallet) {
+        await wallet.enableProtectedHardwareSigning(enrollmentMode, () => saveToDisk(false, true));
       }
       await createPsbtTransaction(visit, skipReplayCheck);
     } catch (Err: any) {

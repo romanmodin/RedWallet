@@ -283,21 +283,31 @@ test.each([
   }
 });
 
-test.each([true, false])('explicit protected enrollment of a saved baseline Standard wallet, storage succeeds=%s', async saved => {
+test.each([
+  { internal: false, saved: true },
+  { internal: false, saved: false },
+  { internal: true, saved: true },
+  { internal: true, saved: false },
+])('explicit protected enrollment for saved Standard, internal=$internal and storage succeeds=$saved', async ({ internal, saved }) => {
+  mockEligible = internal;
   mockOneSend = true;
   const wallet = savedWallet('standard');
+  wallet.xbt_signer_enabled = !internal;
+  const enroll = jest.spyOn(wallet, 'enableProtectedHardwareSigning');
+  const signingMode = jest.spyOn(wallet, 'setHardwareSigningMode');
   jest.spyOn(wallet, 'getBalance').mockReturnValue(200000);
   jest.spyOn(wallet, 'getChangeAddressAsync').mockResolvedValue('synthetic-change');
   jest.spyOn(wallet, 'isAddressValid').mockReturnValue(true);
-  const standard = jest.spyOn(wallet, 'createStandardHardwareSend');
   const psbt = new Psbt();
-  const unified = jest.spyOn(wallet, 'createTransaction').mockReturnValue({
+  const request = {
     psbt,
     tx: undefined,
     outputs: [],
     inputs: [],
     fee: 100,
-  } as ReturnType<typeof wallet.createTransaction>);
+  } as ReturnType<typeof wallet.createTransaction>;
+  const standard = jest.spyOn(wallet, 'createStandardHardwareSend').mockResolvedValue(request);
+  const unified = jest.spyOn(wallet, 'createTransaction').mockReturnValue(request);
   const originalParams = mockRoute.params;
   mockRoute.params = { ...originalParams, ...{ addRecipientParams: { address: 'synthetic-recipient', amount: '0.001' } } };
   try {
@@ -309,12 +319,19 @@ test.each([true, false])('explicit protected enrollment of a saved baseline Stan
       fireEvent.press(view.getByTestId('CreateTransactionButton'));
     });
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm).toHaveBeenCalledWith(loc.send.unified_enroll_title, loc.send.unified_enroll_body);
+    const expectedMode = internal ? 'standard' : 'unified';
+    expect(enroll).toHaveBeenCalledWith(expectedMode, expect.any(Function));
+    expect(confirm).toHaveBeenCalledWith(
+      internal ? loc.send.standard_enroll_title : loc.send.unified_enroll_title,
+      internal ? loc.send.standard_enroll_body : loc.send.unified_enroll_body,
+    );
     expect(mockSave).toHaveBeenCalledWith(false, true);
-    expect(wallet.getHardwareSigningMode()).toBe(saved ? 'unified' : 'standard');
+    expect(wallet.getHardwareSigningMode()).toBe(saved ? expectedMode : 'standard');
+    if (internal) expect(signingMode).not.toHaveBeenCalledWith('unified');
     expect(wallet.allowSend()).toBe(saved);
-    expect(standard).not.toHaveBeenCalled();
-    expect(unified).toHaveBeenCalledTimes(saved ? 1 : 0);
+    expect(standard).toHaveBeenCalledTimes(internal && saved ? 1 : 0);
+    if (internal && saved) expect(standard.mock.calls[0][5]?.skipReplayCheck).toBe(false);
+    expect(unified).toHaveBeenCalledTimes(!internal && saved ? 1 : 0);
     if (saved) expect(mockNavigation.navigate).toHaveBeenCalledWith('PsbtWithHardwareWallet', expect.objectContaining({ psbt }));
     else expect(mockNavigation.navigate).not.toHaveBeenCalled();
   } finally {
