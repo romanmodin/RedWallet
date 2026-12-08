@@ -1,7 +1,7 @@
 import { isXbtAccount } from '../../blue_modules/xbt-account-groups';
 import { BtcWatchOnlyWallet } from '../../class/wallets/btc-watch-only-wallet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { writeFileAndExport } from '../../blue_modules/fs';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../../blue_modules/hapticFeedback';
 import { uint8ArrayToHex } from '../../blue_modules/uint8array-extras';
@@ -736,7 +736,9 @@ const WalletDetails: React.FC = () => {
                   bottomDivider
                 />
               )}
-              {wallet instanceof WatchOnlyWallet &&
+              {Platform.OS === 'ios' &&
+                Platform.constants.interfaceIdiom === 'phone' &&
+                wallet instanceof WatchOnlyWallet &&
                 wallet.type === WatchOnlyWallet.type &&
                 wallet._hdWalletInstance instanceof XbtSegwitBech32Wallet && (
                   <SettingsListItem
