@@ -2,15 +2,15 @@ import React, { useEffect } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react-native';
 import { AppState, AppStateStatus, Text } from 'react-native';
 import { useBtcDisplayPrice } from '../../hooks/useBtcDisplayPrice';
-import { fetchNeoxexBtcPrice } from '../../blue_modules/neoxex-price';
+import { fetchCoinbaseBtcPrice } from '../../blue_modules/neoxex-price';
 import {
-  createNeoxexBtcUsdcPriceQuote,
+  createCoinbaseBtcUsdcPriceQuote,
   BtcUsdcPriceQuote,
   loadBtcUsdcPriceQuote,
   saveBtcUsdcPriceQuote,
 } from '../../blue_modules/btc-usdc-price';
 
-jest.mock('../../blue_modules/neoxex-price', () => ({ fetchNeoxexBtcPrice: jest.fn() }));
+jest.mock('../../blue_modules/neoxex-price', () => ({ fetchCoinbaseBtcPrice: jest.fn() }));
 jest.mock('../../blue_modules/btc-usdc-price', () => ({
   ...jest.requireActual('../../blue_modules/btc-usdc-price'),
   loadBtcUsdcPriceQuote: jest.fn(),
@@ -18,7 +18,7 @@ jest.mock('../../blue_modules/btc-usdc-price', () => ({
 }));
 const load = jest.mocked(loadBtcUsdcPriceQuote);
 const save = jest.mocked(saveBtcUsdcPriceQuote);
-const fetchPrice = jest.mocked(fetchNeoxexBtcPrice);
+const fetchPrice = jest.mocked(fetchCoinbaseBtcPrice);
 const NOW = Date.parse('2026-11-10T12:45:00Z');
 const initialState = AppState.currentState;
 let changed: (state: AppStateStatus) => void;
@@ -48,9 +48,9 @@ beforeEach(() => {
     changed = listener;
     return { remove: jest.fn() };
   });
-  load.mockResolvedValue(createNeoxexBtcUsdcPriceQuote('50000', NOW - 60000));
+  load.mockResolvedValue(createCoinbaseBtcUsdcPriceQuote('50000', NOW - 60000));
   save.mockResolvedValue(undefined);
-  fetchPrice.mockResolvedValue(createNeoxexBtcUsdcPriceQuote('60000', NOW));
+  fetchPrice.mockResolvedValue(createCoinbaseBtcUsdcPriceQuote('60000', NOW));
 });
 afterEach(() => {
   cleanup();
@@ -78,11 +78,11 @@ test('shares an in-flight launch/foreground/manual refresh and refreshes once on
   act(() => {
     foreground();
     foreground();
-    current.refreshNeoxexBtcPriceQuote();
+    current.refreshCoinbaseBtcPriceQuote();
   });
   expect(fetchPrice).toHaveBeenCalledTimes(1);
   await act(async () => {
-    response.resolve(createNeoxexBtcUsdcPriceQuote('60000', NOW));
+    response.resolve(createCoinbaseBtcUsdcPriceQuote('60000', NOW));
   });
   expect(view.getByTestId('quote')).toHaveTextContent('60000');
   await act(async () => {
@@ -117,7 +117,7 @@ test.each(['disable', 'unmount'])('ignores a late response after %s', async acti
   if (action === 'disable') view.rerender(<Probe enabled={false} />);
   else view.unmount();
   await act(async () => {
-    response.resolve(createNeoxexBtcUsdcPriceQuote('60000', NOW));
+    response.resolve(createCoinbaseBtcUsdcPriceQuote('60000', NOW));
   });
   expect(save).not.toHaveBeenCalled();
 });
@@ -126,11 +126,11 @@ test('a late cache read cannot replace a newer explicit refresh or trigger a dup
   load.mockReturnValue(stored.promise);
   const view = render(<Probe />);
   await act(async () => {
-    await current.refreshNeoxexBtcPriceQuote();
+    await current.refreshCoinbaseBtcPriceQuote();
   });
   expect(view.getByTestId('quote')).toHaveTextContent('60000');
   await act(async () => {
-    stored.resolve(createNeoxexBtcUsdcPriceQuote('50000', NOW - 60000));
+    stored.resolve(createCoinbaseBtcUsdcPriceQuote('50000', NOW - 60000));
   });
   expect(view.getByTestId('quote')).toHaveTextContent('60000');
   expect(fetchPrice).toHaveBeenCalledTimes(1);

@@ -34,6 +34,7 @@ import { XBT_PROFILE } from '../../class/xbt/profile';
 import confirm from '../../helpers/confirm';
 import { requiresHighFeeApproval } from '../../class/xbt/fee-policy';
 import XbtFiatEstimate from '../../components/XbtFiatEstimate';
+import BtcUsdcEstimate from '../../components/BtcUsdcEstimate';
 
 enum ActionType {
   SET_LOADING = 'SET_LOADING',
@@ -337,12 +338,18 @@ const Confirm: React.FC = () => {
           </Text>
           <Text style={[styles.valueUnit, stylesHook.valueValue]}>{' ' + walletTicker(wallet)}</Text>
         </View>
-        {XBT_PROFILE.fiatEnabled && (
+        {!isBtcWallet(wallet) && XBT_PROFILE.fiatEnabled && (
           <Text style={[styles.transactionAmountFiat, stylesHook.transactionAmountFiat]}>
             {item.value && satoshiToLocalCurrency(item.value)}
           </Text>
         )}
-        {!isBtcWallet(wallet) && <XbtFiatEstimate satoshis={item.value ?? 0} style={styles.quoteEstimate} />}
+        {isBtcWallet(wallet) ? (
+          item.value != null && (
+            <BtcUsdcEstimate showSource satoshis={item.value} style={[styles.quoteEstimate, stylesHook.transactionAmountFiat]} />
+          )
+        ) : (
+          <XbtFiatEstimate satoshis={item.value ?? 0} style={styles.quoteEstimate} />
+        )}
         <BlueCard>
           <Text style={[styles.transactionDetailsTitle, stylesHook.transactionDetailsTitle]}>{loc.send.create_to}</Text>
           <Text testID="TransactionAddress" style={[styles.transactionDetailsSubtitle, stylesHook.transactionDetailsSubtitle]}>
@@ -403,7 +410,7 @@ const Confirm: React.FC = () => {
         <BlueCard>
           <Text style={styles.cardText} testID="TransactionFee">
             {loc.send.create_fee}: {formatWalletBalance(wallet, feeSatoshi, BitcoinUnit.BTC)}
-            {XBT_PROFILE.fiatEnabled ? ` (${satoshiToLocalCurrency(feeSatoshi)})` : ''}
+            {!isBtcWallet(wallet) && XBT_PROFILE.fiatEnabled ? ` (${satoshiToLocalCurrency(feeSatoshi)})` : ''}
           </Text>
           {state.isLoading ? (
             <ActivityIndicator />

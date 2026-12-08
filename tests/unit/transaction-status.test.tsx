@@ -4,6 +4,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { _setSkipUpdateExchangeRate } from '../../blue_modules/currency';
 import TransactionStatus from '../../screen/transactions/TransactionStatus';
+import { createCoinbaseBtcUsdcPriceQuote, type BtcUsdcPriceQuote } from '../../blue_modules/btc-usdc-price';
 
 // TransactionStatus renders fiat amounts via satoshiToLocalCurrency(), which
 // kicks off a real exchange-rate fetch when no rate is cached — leaving a TLS
@@ -64,9 +65,11 @@ jest.mock('../../hooks/useExtendedNavigation', () => ({
   }),
 }));
 
+let mockBtcPrice: BtcUsdcPriceQuote | null = null;
 jest.mock('../../hooks/context/useSettings', () => ({
   useSettings: () => ({
     selectedBlockExplorer: { url: 'https://block.explorer' },
+    btcUsdcPriceQuote: mockBtcPrice,
   }),
 }));
 
@@ -156,6 +159,8 @@ jest.mock('../../blue_modules/BlueElectrum', () => ({
   getBlockTimestamps: jest.fn((heights: number[]) => Promise.resolve(Object.fromEntries(heights.map((h: number) => [h, 1700000000])))),
 }));
 
+jest.mock('../../blue_modules/BtcElectrum', () => ({ forWallet: () => require('../../blue_modules/BlueElectrum') }));
+
 jest.mock('../../loc', () => ({
   __esModule: true,
   default: {
@@ -227,11 +232,12 @@ const mockTxBase = {
   counterparty: undefined,
 };
 
-const setup = (confirmations: number, lastFetch: number) => {
+const setup = (confirmations: number, lastFetch: number, type = 'HDsegwitBech32XBT') => {
   let currentConfirmations = confirmations;
   let currentLastFetch = lastFetch;
 
   const walletMock = {
+    type,
     getID: () => 'mock-wallet',
     getTransactions: jest.fn(() => [{ ...mockTxBase, confirmations: currentConfirmations }]),
     getLastTxFetch: jest.fn(() => currentLastFetch),
@@ -280,11 +286,28 @@ describe('TransactionStatus regression', () => {
       saveToDisk: jest.fn(() => Promise.resolve()),
     };
     mockWalletSubscribe = null;
+    mockBtcPrice = null;
     routeParams = { hash: 'mock-tx', walletID: 'mock-wallet' };
   });
 
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  it.each(['HDsegwitBech32BTC', 'watchOnlyBTC', 'HDsegwitBech32XBT'])('selects the proper transaction quote source for %s', async type => {
+    const tradeTime = Date.now() - 20 * 60 * 1000;
+    mockBtcPrice = createCoinbaseBtcUsdcPriceQuote('50000', tradeTime);
+    const { view } = setup(6, 1000, type);
+    await waitFor(() => expect(view.getByTestId('TransactionIdCopyButton')).toBeTruthy());
+    if (type === 'HDsegwitBech32XBT') expect(view.queryByTestId('BtcUsdcEstimate')).toBeNull();
+    else {
+      expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent(/≈ 0\.60 USDC/);
+      expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent(
+        `Coinbase market estimate · last trade ${new Date(tradeTime).toLocaleString()} · stale quote`,
+        { exact: false },
+      );
+    }
+    view.unmount();
   });
 
   it('keeps transaction ID copying available while hiding unverified explorer links', async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { fetchNeoxexBtcPrice } from '../blue_modules/neoxex-price';
+import { fetchCoinbaseBtcPrice } from '../blue_modules/neoxex-price';
 import { BtcUsdcPriceQuote, loadBtcUsdcPriceQuote, saveBtcUsdcPriceQuote } from '../blue_modules/btc-usdc-price';
 
 /** One shared quote for SHA-256 cards and totals; launch/foreground refresh, no per-card polling. */
@@ -11,12 +11,12 @@ export function useBtcDisplayPrice(enabled: boolean) {
   const revision = useRef(0);
   const mounted = useRef(true);
   const pending = useRef<{ revision: number; promise: Promise<void> } | null>(null);
-  const refreshNeoxexBtcPriceQuote = useCallback((): Promise<void> => {
+  const refreshCoinbaseBtcPriceQuote = useCallback((): Promise<void> => {
     if (!enabledRef.current || !mounted.current) return Promise.resolve();
     if (pending.current?.revision === revision.current) return pending.current.promise;
     const current = ++revision.current;
     const promise = (async () => {
-      const quote = await fetchNeoxexBtcPrice();
+      const quote = await fetchCoinbaseBtcPrice();
       if (!mounted.current || !enabledRef.current || current !== revision.current) return;
       await saveBtcUsdcPriceQuote(quote);
       if (mounted.current && enabledRef.current && current === revision.current) setQuote(quote);
@@ -33,7 +33,7 @@ export function useBtcDisplayPrice(enabled: boolean) {
     let ready = false;
     let appState = AppState.currentState;
     const refresh = () => {
-      if (ready && enabledRef.current) refreshNeoxexBtcPriceQuote().catch(() => {});
+      if (ready && enabledRef.current) refreshCoinbaseBtcPriceQuote().catch(() => {});
     };
     if (enabled) {
       const initialRevision = revision.current;
@@ -58,6 +58,6 @@ export function useBtcDisplayPrice(enabled: boolean) {
       ++lifecycleRevision.current;
       subscription.remove();
     };
-  }, [enabled, refreshNeoxexBtcPriceQuote]);
-  return { btcUsdcPriceQuote, refreshNeoxexBtcPriceQuote };
+  }, [enabled, refreshCoinbaseBtcPriceQuote]);
+  return { btcUsdcPriceQuote, refreshCoinbaseBtcPriceQuote };
 }

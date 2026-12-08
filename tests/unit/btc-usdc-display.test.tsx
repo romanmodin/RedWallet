@@ -1,6 +1,6 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
-import { createNeoxexBtcUsdcPriceQuote, BtcUsdcPriceQuote } from '../../blue_modules/btc-usdc-price';
+import { createCoinbaseBtcUsdcPriceQuote, BtcUsdcPriceQuote } from '../../blue_modules/btc-usdc-price';
 import { createNeoxexXbtPriceQuote } from '../../blue_modules/xbt-price';
 import { BtcSegwitBech32Wallet } from '../../class/wallets/btc-segwit-bech32-wallet';
 import { BtcWatchOnlyWallet } from '../../class/wallets/btc-watch-only-wallet';
@@ -41,7 +41,7 @@ jest.mock('../../blue_modules/sizeClass', () => ({
 }));
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
-  mockQuote = createNeoxexBtcUsdcPriceQuote('50000', NOW);
+  mockQuote = createCoinbaseBtcUsdcPriceQuote('50000', NOW);
   mockHidden = false;
 });
 afterEach(() => jest.restoreAllMocks());
@@ -64,6 +64,7 @@ test.each([BtcSegwitBech32Wallet, BtcWatchOnlyWallet])(
     const onPress = jest.fn();
     const view = render(<WalletCarouselItem item={wallet} hideBalance={false} onPress={onPress} animationsEnabled={false} />);
     expect(view.getByTestId('WalletBtcUsdcEstimate')).toHaveTextContent('≈ 6,172.84 USDC');
+    expect(view.getByTestId('WalletBtcUsdcEstimate')).not.toHaveTextContent(/Coinbase/);
     view.rerender(<WalletCarouselItem item={wallet} hideBalance onPress={onPress} animationsEnabled={false} />);
     expect(view.queryByTestId('WalletBtcUsdcEstimate')).toBeNull();
   },
@@ -74,7 +75,7 @@ test('never adds the SHA-256 quote to an XBT card', () => {
   expect(view.queryByTestId('WalletBtcUsdcEstimate')).toBeNull();
 });
 test('shows old trades as stale and never substitutes XBT or USD when the SHA-256 quote is unavailable', () => {
-  mockQuote = createNeoxexBtcUsdcPriceQuote('50000', NOW - 16 * 60000);
+  mockQuote = createCoinbaseBtcUsdcPriceQuote('50000', NOW - 16 * 60000);
   const view = render(<BtcUsdcEstimate satoshis={12_345_678} inline />);
   expect(view.getByTestId('BtcUsdcEstimate')).toHaveTextContent('(≈ 6,172.84 USDC · stale quote)');
   mockQuote = null;

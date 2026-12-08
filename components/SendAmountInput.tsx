@@ -7,7 +7,7 @@ import XbtFiatEstimate from './XbtFiatEstimate';
 import { useSettings } from '../hooks/context/useSettings';
 import { useXbtPriceClock } from '../hooks/useXbtPriceClock';
 import { BitcoinUnit } from '../models/bitcoinUnits';
-import { fetchNeoxexBtcPrice, fetchNonkycPrice } from '../blue_modules/neoxex-price';
+import { fetchCoinbaseBtcPrice, fetchNonkycPrice } from '../blue_modules/neoxex-price';
 import { SendUsdcQuote, UsdcSendEntry, sendSatsToUsdc, toSendUsdcQuote, usdcToSendSats } from '../blue_modules/send-usdc';
 import { useTheme } from './themes';
 
@@ -76,7 +76,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
     setRefreshing(true);
     onQuoteRefreshChange(true);
     try {
-      const fresh = asset === 'BTC' ? await fetchNeoxexBtcPrice() : await fetchNonkycPrice();
+      const fresh = asset === 'BTC' ? await fetchCoinbaseBtcPrice() : await fetchNonkycPrice();
       if (!mounted.current || id !== request.current || latest.current.blocked) return;
       if (latest.current.amount !== start.amount || latest.current.unit !== start.unit || latest.current.entry !== start.entry) return;
       const quote = toSendUsdcQuote(asset, fresh);
@@ -155,7 +155,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
             {conversionError || `≈ ${sats.div(100000000).toFixed()} ${asset} · ${sats.toFormat(0)} sats`}
           </Text>
           <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>
-            {`${asset === 'BTC' ? 'NeoxEX' : 'NonKYC'} · 1 ${asset} ≈ ${new BigNumber(usdcEntry.quote.pricePerCoin).toFormat()} ${currency}`}
+            {`${asset === 'BTC' ? 'Coinbase' : 'NonKYC'} · 1 ${asset} ≈ ${new BigNumber(usdcEntry.quote.pricePerCoin).toFormat()} ${currency}`}
           </Text>
           <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>
             {`Last trade ${new Date(usdcEntry.quote.updatedAt).toLocaleString()} · Network fee extra`}
@@ -170,7 +170,7 @@ export default function SendAmountInput({ onSatsChange, onQuoteRefreshChange, us
           {refreshing && <Text style={[styles.caption, { color: colors.alternativeTextColor }]}>Refreshing quote…</Text>}
           {validSats &&
             (asset === 'BTC' ? (
-              <BtcUsdcEstimate satoshis={sats.toNumber()} style={[styles.caption, { color: colors.alternativeTextColor }]} />
+              <BtcUsdcEstimate showSource satoshis={sats.toNumber()} style={[styles.caption, { color: colors.alternativeTextColor }]} />
             ) : (
               <XbtFiatEstimate satoshis={sats.toNumber()} style={styles.caption} />
             ))}

@@ -22,7 +22,7 @@ jest.mock('../../hooks/context/useSettings', () => ({
     isTotalBalanceEnabled: true,
     isElectrumDisabled: mockElectrumDisabled,
     xbtPriceQuote: mockXbtSource ? { source: mockXbtSource } : null,
-    refreshNeoxexBtcPriceQuote: mockBtcPriceRefresh,
+    refreshCoinbaseBtcPriceQuote: mockBtcPriceRefresh,
     refreshNonkycXbtPriceQuote: mockXbtPriceRefresh,
   }),
 }));

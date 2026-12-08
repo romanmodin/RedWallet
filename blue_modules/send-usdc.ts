@@ -6,7 +6,7 @@ import { BitcoinUnit } from '../models/bitcoinUnits';
 export type SendAsset = 'BTC' | 'XBT';
 export interface SendUsdcQuote {
   asset: SendAsset;
-  source: 'neoxex' | 'nonkyc';
+  source: 'coinbase' | 'nonkyc';
   pair: 'BTC_USDC' | 'XBT_USDT';
   currency: 'USDC' | 'USDT';
   pricePerCoin: string;
@@ -25,11 +25,11 @@ export function validateSendUsdcQuote(quote: SendUsdcQuote, asset: SendAsset, no
   if (
     !quote ||
     quote.asset !== asset ||
-    quote.source !== (asset === 'BTC' ? 'neoxex' : 'nonkyc') ||
+    quote.source !== (asset === 'BTC' ? 'coinbase' : 'nonkyc') ||
     quote.pair !== (asset === 'BTC' ? 'BTC_USDC' : 'XBT_USDT') ||
     quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')
   )
-    throw new Error(`A ${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} quote is required.`);
+    throw new Error(`A ${asset === 'BTC' ? 'Coinbase BTC/USDC' : 'NonKYC XBT/USDT'} quote is required.`);
   if (
     !Number.isSafeInteger(now) ||
     !Number.isSafeInteger(quote.updatedAt) ||
@@ -53,14 +53,14 @@ export function validateSendUsdcQuote(quote: SendUsdcQuote, asset: SendAsset, no
 }
 
 export function toSendUsdcQuote(asset: SendAsset, quote: BtcUsdcPriceQuote | XbtPriceQuote | null, now = Date.now()): SendUsdcQuote {
-  if (!quote || quote.source !== (asset === 'BTC' ? 'neoxex' : 'nonkyc') || quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')) {
-    throw new Error(`${asset === 'BTC' ? 'NeoxEX BTC/USDC' : 'NonKYC XBT/USDT'} price is unavailable.`);
+  if (!quote || quote.source !== (asset === 'BTC' ? 'coinbase' : 'nonkyc') || quote.currency !== (asset === 'BTC' ? 'USDC' : 'USDT')) {
+    throw new Error(`${asset === 'BTC' ? 'Coinbase BTC/USDC' : 'NonKYC XBT/USDT'} price is unavailable.`);
   }
   const btc = 'pricePerBtc' in quote;
   if ((asset === 'BTC') !== btc || quote.pair !== (btc ? 'BTC_USDC' : 'XBT_USDT')) throw new Error('Wrong exchange market.');
   const result: SendUsdcQuote = {
     asset,
-    source: asset === 'BTC' ? 'neoxex' : 'nonkyc',
+    source: asset === 'BTC' ? 'coinbase' : 'nonkyc',
     pair: asset === 'BTC' ? 'BTC_USDC' : 'XBT_USDT',
     currency: asset === 'BTC' ? 'USDC' : 'USDT',
     pricePerCoin: btc ? quote.pricePerBtc : quote.pricePerXbt,

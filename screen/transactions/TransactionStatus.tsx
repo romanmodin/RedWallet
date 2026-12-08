@@ -1,3 +1,4 @@
+import BtcUsdcEstimate from '../../components/BtcUsdcEstimate';
 import { walletElectrum, walletTicker, isBtcWallet } from '../../blue_modules/wallet-network';
 import { canUseAuthenticatedBip84Rbf, XbtBip84Transaction } from '../../class/xbt-bip84-transaction';
 import { isXbtTaprootWallet, XbtTaprootTransaction } from '../../class/xbt-taproot-transaction';
@@ -960,14 +961,16 @@ const TransactionStatus: React.FC = () => {
 
   // Calculate fee rate (sat/vB), rounded to one decimal place for display
   const feeRate = calculatedFee && tx?.vsize ? Math.round((calculatedFee / tx.vsize) * 10) / 10 : null;
-  const parsedTxValue = Number(tx?.value);
+  const parsedTxValue = Number(tx?.value ?? Number.NaN);
   const txValue = Number.isFinite(parsedTxValue) ? parsedTxValue : null;
   const parsedConfirmations = Number(tx?.confirmations);
   const isOnChainTx = isOnChainTransaction(tx);
   const isPending = resolveTxDisplayState(tx) === 'pending';
-  const savedBalanceUnit = wallet?.preferredBalanceUnit ?? BitcoinUnit.BTC;
+  const displayWallet = subscribedWallet ?? wallet;
+  const isBtc = isBtcWallet(displayWallet);
+  const savedBalanceUnit = displayWallet?.preferredBalanceUnit ?? BitcoinUnit.BTC;
   const preferredBalanceUnit =
-    !XBT_PROFILE.fiatEnabled && savedBalanceUnit === BitcoinUnit.LOCAL_CURRENCY ? BitcoinUnit.BTC : savedBalanceUnit;
+    (isBtc || !XBT_PROFILE.fiatEnabled) && savedBalanceUnit === BitcoinUnit.LOCAL_CURRENCY ? BitcoinUnit.BTC : savedBalanceUnit;
 
   const showBlocksAccordion = isOnChainTx && !isPending && parsedConfirmations > 0;
 
@@ -1116,14 +1119,21 @@ const TransactionStatus: React.FC = () => {
             {txValue !== null ? formatBalanceWithoutSuffix(txValue, preferredBalanceUnit, true) : '-'}
             {preferredBalanceUnit !== BitcoinUnit.LOCAL_CURRENCY && (
               <Text style={[styles.valueUnit, stylesHook.valueUnit]}>
-                {preferredBalanceUnit === BitcoinUnit.BTC ? ` ${walletTicker(wallet)}` : ` ${preferredBalanceUnit}`}
+                {preferredBalanceUnit === BitcoinUnit.BTC ? ` ${walletTicker(displayWallet)}` : ` ${preferredBalanceUnit}`}
               </Text>
             )}
           </Text>
-          {XBT_PROFILE.fiatEnabled && txValue !== null && (
+          {isBtc && txValue !== null && (
+            <BtcUsdcEstimate
+              showSource
+              satoshis={Math.abs(txValue)}
+              style={[styles.localCurrency, stylesHook.localCurrency, scaledStyles.localCurrency]}
+            />
+          )}
+          {!isBtc && XBT_PROFILE.fiatEnabled && txValue !== null && (
             <Text style={[styles.localCurrency, stylesHook.localCurrency, scaledStyles.localCurrency]}>
               {preferredBalanceUnit === BitcoinUnit.LOCAL_CURRENCY
-                ? `${formatBalanceWithoutSuffix(Math.abs(txValue), BitcoinUnit.BTC, true)} ${walletTicker(wallet)}`
+                ? `${formatBalanceWithoutSuffix(Math.abs(txValue), BitcoinUnit.BTC, true)} ${walletTicker(displayWallet)}`
                 : satoshiToLocalCurrency(Math.abs(txValue))}
             </Text>
           )}
@@ -1267,7 +1277,7 @@ const TransactionStatus: React.FC = () => {
             <CopyTextToClipboard
               text={
                 calculatedFee !== null && calculatedFee !== undefined
-                  ? `${formatBalanceWithoutSuffix(calculatedFee, BitcoinUnit.SATS, true)} sats${XBT_PROFILE.fiatEnabled ? ` / ${satoshiToLocalCurrency(calculatedFee)}` : ''}`
+                  ? `${formatBalanceWithoutSuffix(calculatedFee, BitcoinUnit.SATS, true)} sats${!isBtc && XBT_PROFILE.fiatEnabled ? ` / ${satoshiToLocalCurrency(calculatedFee)}` : ''}`
                   : '-'
               }
               style={StyleSheet.flatten([styles.detailValue, stylesHook.detailValue])}
