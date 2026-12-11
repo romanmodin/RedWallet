@@ -3,7 +3,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 import { ActivityIndicator, Keyboard, Linking, NativeModules, StyleSheet, TextInput, View, Text } from 'react-native';
 
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
-import { sendViaReticulum } from '../../class/xbt/reticulum-gateway';
+import { gatewayNetwork, sendViaReticulum } from '../../class/xbt/reticulum-gateway';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../../blue_modules/hapticFeedback';
 import { HDSegwitBech32Wallet } from '../../class/wallets/hd-segwit-bech32-wallet';
 import presentAlert from '../../components/Alert';
@@ -188,6 +188,9 @@ const Broadcast: React.FC = () => {
                           onChangeText={setGateway}
                           editable={broadcastResult !== BROADCAST_RESULT.pending}
                         />
+                      )}
+                      {bluetooth && gatewayNetwork(true) === 'regtest' && (
+                        <Text style={{ color: colors.foregroundColor }}>{loc.send.reticulum_regtest}</Text>
                       )}
                       {bluetooth && (
                         <Button

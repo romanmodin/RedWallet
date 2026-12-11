@@ -67,3 +67,18 @@ On a Linux test machine with BlueZ, the existing regtest command accepts `--blue
 This registers the service and advertisement on the adapter and calls the fragment handler locally.
 It verifies node acceptance, exact bytes and one synthetic confirmation. Over-the-air transport,
 pairing prompts, range and phone-lock behavior require a physical iPhone.
+
+## Physical iPhone trial
+
+Use a development build, or a dedicated QA build with the boolean
+`RedWalletBluetoothRegtest` set to true in the app's bundled Info.plist before signing.
+In the Bluetooth form, confirm that **Bluetooth test network · regtest** is visible.
+Ordinary Release builds omit this flag. It affects only the Bluetooth transport.
+
+On the Linux laptop, install `qrcode==8.2` in the same Python environment and start
+`check-signed-relay.py --physical-iphone` with the same Knots binary directory as above.
+The trial opens a local page containing two QR codes. Choose the Bluetooth gateway, scan
+the synthetic transaction and the invitation into their respective fields, then send.
+Enter the displayed transaction ID suffix from the iPhone into the laptop terminal.
+The runner checks that the isolated node received the original bytes and mines one test block.
+Its final report distinguishes the operator's screen check from the node's confirmation.

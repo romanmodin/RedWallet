@@ -20,6 +20,11 @@ static NSString *const RWReceipt = @"B942A822-68AB-406C-A116-C61C796524ED";
 @implementation ReticulumBluetooth
 RCT_EXPORT_MODULE();
 + (BOOL)requiresMainQueueSetup { return NO; }
+// Opt-in in a dedicated QA build's bundled Info.plist; ordinary Release builds omit this key.
+- (NSDictionary *)constantsToExport {
+  id setting = [NSBundle.mainBundle objectForInfoDictionaryKey:@"RedWalletBluetoothRegtest"];
+  return @{@"regtestOnly": @([setting isKindOfClass:NSNumber.class] && [setting boolValue])};
+}
 - (dispatch_queue_t)methodQueue { return dispatch_get_main_queue(); }
 
 - (void)finish:(NSString *)value error:(NSString *)message {

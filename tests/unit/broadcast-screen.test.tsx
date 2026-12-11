@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { NativeModules } from 'react-native';
 import fixture from '../fixtures/xbt-knots-regtest-acceptance.json';
 import * as bitcoin from 'bitcoinjs-lib';
+import { gatewayNetwork } from '../../class/xbt/reticulum-gateway';
 import Broadcast from '../../screen/send/Broadcast';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import presentAlert from '../../components/Alert';
@@ -249,4 +250,20 @@ describe('Reticulum Bluetooth gateway', () => {
     expect(NativeModules.ReticulumGateway.submit).not.toHaveBeenCalled();
     expect(BlueElectrum.ensureConnected).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the release Bluetooth regtest flag separate from the Wi-Fi and ordinary release networks', () => {
+  const original = NativeModules.ReticulumBluetooth;
+  const mode = (globalThis as typeof globalThis & { __DEV__: boolean }).__DEV__;
+  try {
+    (globalThis as typeof globalThis & { __DEV__: boolean }).__DEV__ = false;
+    for (const value of [undefined, false, 'true', true]) {
+      NativeModules.ReticulumBluetooth = { regtestOnly: value };
+      expect(gatewayNetwork(true)).toBe(value === true ? 'regtest' : 'main');
+      expect(gatewayNetwork(false)).toBe('main');
+    }
+  } finally {
+    (globalThis as typeof globalThis & { __DEV__: boolean }).__DEV__ = mode;
+    NativeModules.ReticulumBluetooth = original;
+  }
 });

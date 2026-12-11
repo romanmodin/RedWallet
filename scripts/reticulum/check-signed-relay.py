@@ -83,7 +83,7 @@ def signed_fixture(coinbase, pub, key, spk):
     return tx
 
 
-def probe(work, stack, bluetooth=False):
+def probe(work, stack, bluetooth=False, physical_iphone=False):
     node_dir = work / "node"
     node_dir.mkdir()
     rpc_port, mesh_port, web_port = port(), port(), port()
@@ -124,6 +124,11 @@ def probe(work, stack, bluetooth=False):
     rx = service("receiver", ["--allowed-sender", identities["gateway"].hash.hex(),
                               "--cli", str(BIN / "bitcoin-cli"), "--datadir", str(node_dir)])
     listen_ready(rx, mesh_port)
+    if physical_iphone:
+        import check_physical_iphone
+        check_physical_iphone.run(work, stack, spawn, raw, tx.txid().hex(),
+                                  identities["receiver"].get_public_key().hex(), rpc, address)
+        return
     gw = service("gateway", ["--receiver-public", identities["receiver"].get_public_key().hex(),
                              "--code-file", str(work / "code"), "--cert", str(cert), "--key", str(tls_key), "--port", str(web_port)])
     ctx = ssl.create_default_context(cafile=str(cert))
@@ -174,7 +179,9 @@ def probe(work, stack, bluetooth=False):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bluetooth-gatt", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--bluetooth-gatt", action="store_true")
+    mode.add_argument("--physical-iphone", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rw-reticulum-") as temp, ExitStack() as services:
-        probe(Path(temp), services, args.bluetooth_gatt)
+        probe(Path(temp), services, args.bluetooth_gatt, args.physical_iphone)
