@@ -508,8 +508,8 @@ it('binds a mixed-input proof before export and checks the SHA reward again befo
     urls.push(url);
     const path = new URL(url).pathname.replace(/^.*?\/api/, '');
     const values: Record<string, string> = {
-      ['/block-height/961640']: checkpoint,
-      ['/blocks/tip/height']: String(tipHeight),
+      '/block-height/961640': checkpoint,
+      '/blocks/tip/height': String(tipHeight),
       ['/block-height/' + tipHeight]: tipHash,
       ['/block/' + tipHash + '/header']: tip.toString('hex'),
       ['/block-height/' + f.anchor.height]: f.anchor.blockHash,
