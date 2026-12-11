@@ -847,7 +847,7 @@ describe('settings connection feedback', () => {
       xbtPriceQuote: null,
       saveManualXbtPriceQuote: jest.fn(),
       clearXbtPriceQuote: jest.fn(),
-      refreshNeoxexXbtPriceQuote: jest.fn(),
+      refreshNonkycXbtPriceQuote: jest.fn(),
     });
     const view = renderHook(() => React.useContext(SettingsContext), {
       wrapper: ({ children }) => React.createElement(SettingsProvider, null, children),

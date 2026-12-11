@@ -7,8 +7,10 @@ import { useTheme } from '../../components/themes';
 import { useSettings } from '../../hooks/context/useSettings';
 import { useXbtPriceClock } from '../../hooks/useXbtPriceClock';
 
+const sourceLabels = { manual: 'Manual', nonkyc: 'NonKYC', neoxex: 'NeoxEX (archived quote)' };
+
 const XbtPrice: React.FC = () => {
-  const { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNeoxexXbtPriceQuote } = useSettings();
+  const { xbtPriceQuote, saveManualXbtPriceQuote, clearXbtPriceQuote, refreshNonkycXbtPriceQuote } = useSettings();
   const { colors } = useTheme();
   const [price, setPrice] = useState(xbtPriceQuote?.pricePerXbt ?? '');
   const [currency, setCurrency] = useState(xbtPriceQuote?.currency ?? 'USD');
@@ -73,19 +75,20 @@ const XbtPrice: React.FC = () => {
     setError('');
     setStatus('');
     try {
-      await refreshNeoxexXbtPriceQuote();
-      setStatus('Refreshed from NeoxEX');
+      await refreshNonkycXbtPriceQuote();
+      setStatus('Refreshed from NonKYC');
     } catch (refreshError: unknown) {
       const message = refreshError instanceof Error ? refreshError.message : String(refreshError);
-      setError(`Unable to refresh from NeoxEX: ${message}`);
+      setError(`Unable to refresh from NonKYC: ${message}`);
     } finally {
       operationInProgress.current = false;
       setIsWorking(false);
     }
-  }, [refreshNeoxexXbtPriceQuote]);
+  }, [refreshNonkycXbtPriceQuote]);
 
   const inputStyle = [styles.input, { color: colors.foregroundColor, borderColor: colors.formBorder }];
-  const isStale = xbtPriceQuote?.source === 'neoxex' && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
+  const isStale =
+    (xbtPriceQuote?.source === 'neoxex' || xbtPriceQuote?.source === 'nonkyc') && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
   const operationError = error ? (
     <Text testID="XbtPriceError" accessibilityLiveRegion="polite" style={styles.error}>
       {error}
@@ -99,17 +102,43 @@ const XbtPrice: React.FC = () => {
 
   return (
     <SettingsScrollView testID="XbtPriceScreen" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-      <SettingsSection title="Market price">
+      <SettingsSection title="NonKYC market price">
         <View style={settingsCardContent}>
           <SettingsFootnote>
-            Refresh the latest reported XBT/USDC trade from NeoxEX. The quote currency is USDC. Saved NeoxEX quotes refresh when the app
-            opens or returns to the foreground. Manual prices stay unchanged.
+            Use the latest XBT/USDT trade from NonKYC. Saved exchange quotes refresh when the app opens or returns to the foreground. Manual
+            prices stay unchanged.
           </SettingsFootnote>
           <View style={styles.button}>
-            <Button testID="RefreshNeoxexXbtPrice" onPress={refresh} title="Refresh from NeoxEX" disabled={isWorking} />
+            <Button testID="RefreshNonkycXbtPrice" onPress={refresh} title="Refresh from NonKYC" disabled={isWorking} />
           </View>
           {messageTarget === 'market' && operationError}
           {messageTarget === 'market' && operationStatus}
+        </View>
+      </SettingsSection>
+
+      <SettingsSection title="Saved quote">
+        <View style={settingsCardContent}>
+          {xbtPriceQuote ? (
+            <>
+              <Text testID="XbtPriceSavedQuote" style={[styles.savedQuote, { color: colors.foregroundColor }]}>
+                1 XBT = {xbtPriceQuote.pricePerXbt} {xbtPriceQuote.currency}
+              </Text>
+              <SettingsFootnote testID="XbtPriceSource">
+                Source: {sourceLabels[xbtPriceQuote.source]}
+              </SettingsFootnote>
+              <SettingsFootnote testID="XbtPriceTimestamp">
+                {xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc' ? 'Last trade' : 'Updated'}:{' '}
+                {new Date(xbtPriceQuote.updatedAt).toLocaleString()}
+              </SettingsFootnote>
+              {isStale && (
+                <SettingsFootnote testID="XbtPriceStale" style={styles.help}>
+                  Stale: quote is at least 15 minutes old.
+                </SettingsFootnote>
+              )}
+            </>
+          ) : (
+            <SettingsFootnote testID="XbtPriceNoQuote">No price saved. Balances are shown in XBT or sats.</SettingsFootnote>
+          )}
         </View>
       </SettingsSection>
 
@@ -164,29 +193,6 @@ const XbtPrice: React.FC = () => {
             <Button testID="ClearXbtPrice" onPress={clear} title="Clear" disabled={isWorking} />
           </View>
           {messageTarget === 'manual' && operationStatus}
-        </View>
-      </SettingsSection>
-
-      <SettingsSection title="Saved quote">
-        <View style={settingsCardContent}>
-          {xbtPriceQuote ? (
-            <>
-              <Text testID="XbtPriceSavedQuote" style={[styles.savedQuote, { color: colors.foregroundColor }]}>
-                1 XBT = {xbtPriceQuote.pricePerXbt} {xbtPriceQuote.currency}
-              </Text>
-              <SettingsFootnote testID="XbtPriceSource">Source: {xbtPriceQuote.source === 'neoxex' ? 'NeoxEX' : 'Manual'}</SettingsFootnote>
-              <SettingsFootnote testID="XbtPriceTimestamp">
-                {xbtPriceQuote.source === 'neoxex' ? 'Last trade' : 'Updated'}: {new Date(xbtPriceQuote.updatedAt).toLocaleString()}
-              </SettingsFootnote>
-              {isStale && (
-                <SettingsFootnote testID="XbtPriceStale" style={styles.help}>
-                  Stale: quote is at least 15 minutes old.
-                </SettingsFootnote>
-              )}
-            </>
-          ) : (
-            <SettingsFootnote testID="XbtPriceNoQuote">No price saved. Balances are shown in XBT or sats.</SettingsFootnote>
-          )}
         </View>
       </SettingsSection>
     </SettingsScrollView>

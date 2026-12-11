@@ -25,11 +25,11 @@ const XbtFiatEstimate = ({ satoshis, style, compact = false }: Props) => {
     return null;
   }
   const quoteTime = new Date(xbtPriceQuote.updatedAt).toLocaleString();
-  const stale = xbtPriceQuote.source === 'neoxex' && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
+  const stale = (xbtPriceQuote.source === 'neoxex' || xbtPriceQuote.source === 'nonkyc') && now - xbtPriceQuote.updatedAt >= 15 * 60 * 1000;
   const sourceLabel =
     xbtPriceQuote.source === 'manual'
       ? `Manual · updated ${quoteTime}`
-      : `NeoxEX · last trade ${quoteTime}${stale ? ' · stale quote' : ''}`;
+      : `${xbtPriceQuote.source === 'nonkyc' ? 'NonKYC' : 'NeoxEX'} · last trade ${quoteTime}${stale ? ' · stale quote' : ''}`;
   if (compact)
     return (
       <Text style={[styles.amount, { color: colors.alternativeTextColor }, style]} numberOfLines={1} adjustsFontSizeToFit>

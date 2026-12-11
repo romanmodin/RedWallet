@@ -3,9 +3,10 @@ import DefaultPreference from 'react-native-default-preference';
 import { GROUP_IO_BLUEWALLET } from './currency';
 
 export const XBT_PRICE_STORAGE_KEY = 'xbtDisplayPrice.v1';
-export type XbtPriceSource = 'manual' | 'neoxex';
+export type XbtPriceSource = 'manual' | 'neoxex' | 'nonkyc';
 export interface XbtPriceQuote {
   source: XbtPriceSource;
+  pair?: 'XBT_USDT';
   pricePerXbt: string;
   currency: string;
   updatedAt: number;
@@ -32,9 +33,8 @@ export function createManualXbtPriceQuote(pricePerXbt: string, currency: string,
   return { source: 'manual', pricePerXbt: price.toFixed(), currency: quoteCurrency, updatedAt: now };
 }
 
-/** NeoxEX quotes are USDC per XBT; their update time is the trade time, not request time. */
-export function createNeoxexXbtPriceQuote(pricePerXbt: string, tradeTime: number, fetchedAt = Date.now()): XbtPriceQuote {
-  const quote = createManualXbtPriceQuote(pricePerXbt, 'USDC', tradeTime);
+export function createExchangeQuote(source: 'neoxex' | 'nonkyc', pricePerXbt: string, tradeTime: number, fetchedAt: number): XbtPriceQuote {
+  const quote = createManualXbtPriceQuote(pricePerXbt, source === 'nonkyc' ? 'USDT' : 'USDC', tradeTime);
   if (
     !Number.isSafeInteger(fetchedAt) ||
     fetchedAt <= 0 ||
@@ -44,7 +44,13 @@ export function createNeoxexXbtPriceQuote(pricePerXbt: string, tradeTime: number
   ) {
     throw new Error('Invalid quote fetch time.');
   }
-  return { ...quote, source: 'neoxex', fetchedAt };
+  if (source === 'nonkyc') return { ...quote, source, fetchedAt, pair: 'XBT_USDT' };
+  return { ...quote, source, fetchedAt };
+}
+
+/** NeoxEX quotes are USDC per XBT; their update time is the trade time, not request time. */
+export function createNeoxexXbtPriceQuote(pricePerXbt: string, tradeTime: number, fetchedAt = Date.now()): XbtPriceQuote {
+  return createExchangeQuote('neoxex', pricePerXbt, tradeTime, fetchedAt);
 }
 
 function validateStoredQuote(value: unknown): XbtPriceQuote {
@@ -53,6 +59,8 @@ function validateStoredQuote(value: unknown): XbtPriceQuote {
   if (typeof quote.pricePerXbt !== 'string' || typeof quote.currency !== 'string' || typeof quote.updatedAt !== 'number') {
     throw new Error('Invalid XBT quote.');
   }
+  if (quote.source === 'nonkyc' && quote.pair === 'XBT_USDT' && quote.currency === 'USDT' && typeof quote.fetchedAt === 'number')
+    return createExchangeQuote('nonkyc', quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
   if (quote.source === 'manual') return createManualXbtPriceQuote(quote.pricePerXbt, quote.currency, quote.updatedAt);
   if (quote.source === 'neoxex' && quote.currency === 'USDC' && typeof quote.fetchedAt === 'number') {
     return createNeoxexXbtPriceQuote(quote.pricePerXbt, quote.updatedAt, quote.fetchedAt);
@@ -115,6 +123,6 @@ export function estimateXbtQuoteAmount(satoshis: number, quote: XbtPriceQuote): 
 export function formatXbtQuoteEstimate(satoshis: number, quote: XbtPriceQuote): string {
   const amount = new BigNumber(estimateXbtQuoteAmount(satoshis, quote));
   // Round only the displayed USDC estimate; preserve exact XBT and quote arithmetic.
-  const decimals = quote.currency === 'USDC' ? 2 : Math.max(2, amount.decimalPlaces() ?? 0);
+  const decimals = ['USDC', 'USDT'].includes(quote.currency) ? 2 : Math.max(2, amount.decimalPlaces() ?? 0);
   return `${amount.toFormat(decimals, BigNumber.ROUND_HALF_UP)} ${quote.currency}`;
 }
