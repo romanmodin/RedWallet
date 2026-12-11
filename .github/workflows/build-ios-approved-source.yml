@@ -141,7 +141,7 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-pods-ios-source-rncore-
     - name: Enable the qualified embedded public XBT node
-      run: bundle exec ruby .github/scripts/enable-xbt-lightning-regtest.rb
+      run: bundle exec ruby .reviewed-orchestration/.github/scripts/enable-xbt-lightning-regtest.rb
     - name: Install CocoaPods Dependencies
       env:
         RCT_USE_RN_DEP: '1'
