@@ -65,6 +65,7 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
             || matches(#"^/block/[0-9a-f]{64}$"#) { return 16384 }
         guard evidence else { throw SeparationHTTPFailure.invalidRequest }
         if matches(#"^/block/[0-9a-f]{64}/header$"#) { return 160 }
+        if matches(#"^/block/[0-9a-f]{64}/txid/0$"#) { return 64 }
         if matches(#"^/tx/[0-9a-f]{64}/hex$"#) { return 2_000_000 }
         if matches(#"^/tx/[0-9a-f]{64}/merkle-proof$"#) { return 16384 }
         if matches(#"^/tx/[0-9a-f]{64}/outspend/(0|[1-9][0-9]{0,9})$"#),

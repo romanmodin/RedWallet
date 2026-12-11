@@ -1,4 +1,4 @@
-import { verifyPublicFundingSeparation } from '../xbt/separation-service';
+import { verifyPublicExclusiveSeparation, verifyPublicFundingSeparation } from '../xbt/separation-service';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
 import {
   assertStandardHardwareReleased,
@@ -160,6 +160,7 @@ export class WatchOnlyWallet extends LegacyWallet {
     const proof = await verifyStandardHardwareFunding(
       inputs,
       {
+        assertCurrent,
         raw: ids => {
           assertActive?.();
           return BlueElectrum.multiGetTransactionByTxid(ids, false);
@@ -172,7 +173,8 @@ export class WatchOnlyWallet extends LegacyWallet {
           assertActive?.();
           return BlueElectrum.getReportedBlockTip(true);
         },
-        separation: parents => verifyPublicFundingSeparation(parents, assertCurrent),
+        separation: skipReplayCheck ? undefined : parents => verifyPublicFundingSeparation(parents, assertCurrent),
+        exclusive: skipReplayCheck ? undefined : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
       },
       skipReplayCheck,
     );
@@ -217,7 +219,11 @@ export class WatchOnlyWallet extends LegacyWallet {
       (requireFresh && (Date.now() < proof.checkedAt || Date.now() - proof.checkedAt > 300000))
     )
       throw new Error('Protection unverified: refresh and review the selected coins again');
-    requestFundingInputs(request).forEach(input => {
+    const inputs = requestFundingInputs(request);
+    const point = proof.exclusiveInput;
+    if (point && !inputs.some(input => input.txid === point.txid && input.vout === point.vout))
+      throw new Error('Protection unverified: the proven exclusive input is missing. Review the selected coins again.');
+    inputs.forEach(input => {
       const raw = proof.parents[input.txid];
       if (!raw) throw new Error('Protection unverified for selected coin');
       const output = bitcoin.Transaction.fromHex(raw).outs[input.vout];

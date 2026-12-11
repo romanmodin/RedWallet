@@ -3,6 +3,7 @@ import ecc from '../../blue_modules/noble_ecc';
 import { assertSignedBtcTransaction } from '../btc/psbt';
 import { assertSignedUnifiedTransactionMatchesPsbt } from './unified-psbt';
 import { parseVerifiedParentTransaction } from './verified-transaction';
+import { discoverMinedAncestry } from './mined-ancestry-discovery';
 
 import { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED } from './standard-hardware-platform';
 export { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED };
@@ -33,14 +34,19 @@ export class UnsupportedFundingSignatures extends Error {
 }
 
 export type FundingSource = {
+  assertCurrent?: () => void;
   raw: (ids: string[]) => Promise<Record<string, string>>;
   history: (addresses: string[]) => Promise<Record<string, { tx_hash: string; height: number }[]>>;
   tip: () => Promise<number | null>;
   separation?: (parents: Transaction[]) => Promise<void>;
+  /** Proves one reward-descended path cannot exist on the SHA-256 chain. Must throw on any doubt. */
+  exclusive?: (selected: { txid: string; vout: number }, path: string[], height: number) => Promise<void>;
 };
 export type FundingProof = {
   checkedAt: number;
   replayCheckSkipped?: true;
+  /** One selected input proven XBT-exclusive. With SIGHASH_ALL on every signature this protects the whole transaction. */
+  exclusiveInput?: { txid: string; vout: number };
   parents: Record<string, string>;
 };
 export function assertStandardHardwareReleased(): void {
@@ -57,11 +63,44 @@ const MAX_DEPTH = 64;
 const MAX_HISTORY_HEX_CHARS = 16_000_000;
 const TXID = /^[0-9a-f]{64}$/;
 
-/** Standard change is eligible only when every input traces to verified Unified
- * funding with a confirmed conflicting SHA256 spend. No ancestry permission is
- * persisted: the complete bounded proof is collected again before broadcast.
- * Coinbase, mixed signature modes and non-P2WPKH ancestry remain unsupported.
+const EXCLUSIVE_SEARCH_MS = 120_000;
+
+/** One proven XBT-exclusive input protects the entire transaction only because assertStandardHardwareResult
+ * requires every returned signature to be SIGHASH_ALL (0x01, no ANYONECANPAY) and to verify against the returned
+ * transaction: each signature then commits to every outpoint, so the exclusive input cannot be dropped.
+ * Failures on other inputs are irrelevant to soundness and are not reported. Inconclusive means no proof.
  */
+async function findExclusiveInput(inputs: FundingInput[], source: FundingSource): Promise<{ txid: string; vout: number } | undefined> {
+  const exclusive = source.exclusive;
+  if (!exclusive) return undefined;
+  const deadline = performance.now() + EXCLUSIVE_SEARCH_MS;
+  const check = () => {
+    source.assertCurrent?.();
+    if (performance.now() >= deadline) throw new Error('Protection verification exceeded the ancestry search deadline');
+  };
+  for (const input of inputs) {
+    const point = { txid: input.txid, vout: input.vout };
+    try {
+      for await (const candidate of discoverMinedAncestry(point, ids => source.raw(ids), check)) {
+        try {
+          await exclusive(point, candidate.path, candidate.height);
+          check();
+          return point;
+        } catch {
+          check();
+          // This path is shared or unproven; another ancestor or input may still be exclusive.
+        }
+      }
+    } catch {
+      source.assertCurrent?.();
+      if (performance.now() >= deadline) return undefined;
+      // No linked mining ancestry could be read for this input.
+    }
+  }
+  return undefined;
+}
+
+/** Verify the selected funding and its replay protection again before broadcast. */
 export async function verifyStandardHardwareFunding(
   inputs: FundingInput[],
   source: FundingSource,
@@ -165,7 +204,10 @@ export async function verifyStandardHardwareFunding(
     if (!Number.isSafeInteger(input.value) || input.value <= 0 || output.value !== BigInt(input.value))
       throw new Error('Protection unverified: funding output mismatch');
     if (input.address !== destination) throw new Error('Protection unverified: funding address mismatch');
-    if (!skipReplayCheck) await verify(input.txid, 0, input);
+  }
+  const exclusiveInput = skipReplayCheck ? undefined : await findExclusiveInput(inputs, source);
+  if (!skipReplayCheck && !exclusiveInput) {
+    for (const input of inputs) await verify(input.txid, 0, input);
   }
   const addresses = [...new Set([...confirmations.values()].flatMap(values => [...values]))];
   const histories = await source.history(addresses);
@@ -184,7 +226,7 @@ export async function verifyStandardHardwareFunding(
       throw new Error(`This coin has ${confirmations} of the six XBT confirmations needed. Check it in Coin Control.`);
     }
   }
-  if (!skipReplayCheck) {
+  if (!skipReplayCheck && !exclusiveInput) {
     if (!source.separation) throw new Error('Protection unverified: separation verifier unavailable');
     await source.separation([...roots.values()]);
   }
@@ -192,6 +234,7 @@ export async function verifyStandardHardwareFunding(
   return {
     checkedAt: Date.now(),
     ...(skipReplayCheck ? { replayCheckSkipped: true as const } : {}),
+    ...(exclusiveInput ? { exclusiveInput } : {}),
     parents: Object.fromEntries(ids.map(id => [id, raws.get(id)!])),
   };
 }

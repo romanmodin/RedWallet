@@ -223,12 +223,11 @@ it('ignores late proof results after the wallet or signing mode changes', async 
   });
   jest.spyOn(BlueElectrum, 'multiGetHistoryByAddress').mockImplementation(f.source.history as any);
   jest.spyOn(BlueElectrum, 'getReportedBlockTip').mockImplementation(f.source.tip);
-  const pending = f.watch.prepareStandardHardwareSigning(f.coins);
+  const pending = expect(f.watch.prepareStandardHardwareSigning(f.coins)).rejects.toThrow('Signing mode changed');
   f.watch.setHardwareSigningMode('unified');
   resume();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  resume();
-  await expect(pending).rejects.toThrow('Signing mode changed');
+  await pending;
+  expect(BlueElectrum.multiGetTransactionByTxid).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the default host build closed to standard signing', () => {
