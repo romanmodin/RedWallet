@@ -24,19 +24,19 @@ permissions:
   contents: read
   actions: read
 env:
-  SOURCE_COMMIT: 01c3bd736122e37efca31e0fe54bfa179757f719
-  PUBLIC_SOURCE_COMMIT: 01c3bd736122e37efca31e0fe54bfa179757f719
-  PRODUCTION_TREE_SHA256: 96e577dc23f7a88ed2c9470ab1df616dcfde6ef3322f2b1d16a6bb23b4215213
-  CI_RUN_ID: '46844692075'
-  IOS_RUN_ID: '46844800267'
-  FUNDED_IOS_RUN_ID: '46844809557'
-  LND_IOS_RUN_ID: '46844691937'
+  SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && 'e96677ee37df74780c49ebe9e2b97f50f541379f' || '01c3bd736122e37efca31e0fe54bfa179757f719' }}
+  PUBLIC_SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && 'e96677ee37df74780c49ebe9e2b97f50f541379f' || '01c3bd736122e37efca31e0fe54bfa179757f719' }}
+  PRODUCTION_TREE_SHA256: ${{ inputs.keystone_scope == 'internal-testing' && 'a52dd7eaa43df1adf630a0b9367cb2abc27614f409e6f7aca0e00143bc3f97cd' || '96e577dc23f7a88ed2c9470ab1df616dcfde6ef3322f2b1d16a6bb23b4215213' }}
+  CI_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '48142621638' || '46844692075' }}
+  IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '48142621607' || '46844800267' }}
+  FUNDED_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '48577821644' || '46844809557' }}
+  LND_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '48142621616' || '46844691937' }}
   VERIFY_LND_MAINNET_IPA: '1'
   EXPECTED_KEYSTONE_SCOPE: ${{ inputs.keystone_scope }}
   REQUIRE_XBT_TOR_SMOKE: '1'
   REQUIRE_XBT_TOR_FEE_UNIT: '1'
   REQUIRE_STANDARD_HARDWARE_IOS: '1'
-  HARDWARE_IOS_RUN_ID: '46844804832'
+  HARDWARE_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '48577830916' || '46844804832' }}
   FASTLANE_OPT_OUT_USAGE: '1'
   FASTLANE_SKIP_UPDATE_CHECK: '1'
   FASTLANE_HIDE_CHANGELOG: '1'
@@ -45,7 +45,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.source_run_id }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.source_run_id && !inputs.upload_to_testflight }}
     environment: ios-signing
     runs-on: macos-26
     timeout-minutes: 180
@@ -65,7 +65,7 @@ jobs:
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
       with:
         fetch-depth: 0
-        ref: 01c3bd736122e37efca31e0fe54bfa179757f719
+        ref: ${{ env.SOURCE_COMMIT }}
         persist-credentials: false
         repository: romanmodin/RedWallet
     - name: Checkout trusted verification tools
@@ -253,7 +253,7 @@ jobs:
     needs: build
     runs-on: macos-26
     if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload_to_testflight
-      && (inputs.source_run_id != '' || (inputs.keystone_scope == 'internal-testing' && needs.build.result == 'success')) }}
+      && inputs.source_run_id != '' }}
     environment: ios-upload
     env:
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -266,7 +266,7 @@ jobs:
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
       with:
         repository: romanmodin/RedWallet
-        ref: 01c3bd736122e37efca31e0fe54bfa179757f719
+        ref: ${{ env.SOURCE_COMMIT }}
         persist-credentials: false
     - name: Checkout trusted verification tools
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
