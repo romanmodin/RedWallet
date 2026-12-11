@@ -1,7 +1,7 @@
 /** Real loopback sockets around the unchanged Kotlin participant's stdio test adapter. */
 import { AddressInfo } from 'net';
 import { NostrEvent } from '../../../class/xbt/kilojoin/crypto';
-import { KilojoinRelay, publishIsolated, SocketFactory } from '../../../class/xbt/kilojoin/relay';
+import { KilojoinRelay, publishIsolated, SocketFactory, OutputReceipt } from '../../../class/xbt/kilojoin/relay';
 const WebSocket = require('ws');
 export async function loopbackRelay(
   receive: (event: NostrEvent) => Promise<void>,
@@ -54,7 +54,8 @@ export async function loopbackRelay(
     relay,
     forward,
     connections: () => connections,
-    publish: (event: NostrEvent, isolated: boolean) => (isolated ? publishIsolated(event, factory) : relay.publish(event)),
+    publish: (event: NostrEvent, isolated: boolean, receipt?: OutputReceipt) =>
+      isolated ? publishIsolated(event, factory, receipt) : relay.publish(event),
     close: async () => {
       relay.close();
       for (const socket of server.clients) socket.terminate();

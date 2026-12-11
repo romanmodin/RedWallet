@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Keychain from 'react-native-keychain';
-import { runKilojoinNativeSelfTest } from '../../class/xbt/kilojoin/native-self-test';
+import { probeColdLaunchVault, runKilojoinNativeSelfTest } from '../../class/xbt/kilojoin/native-self-test';
 jest.mock('../../class/xbt/kilojoin/wallet-adapter', () => ({
   nativeEntropy: (length: number) => require('crypto').randomBytes(length),
 }));
@@ -29,4 +29,14 @@ test('offline native self-test exercises five blind outputs, actual startup enve
   const services = (Keychain.resetGenericPassword as jest.Mock).mock.calls.map(([options]) => options.service);
   expect(new Set(services).size).toBe(5);
   for (const service of services) expect(await AsyncStorage.getItem(service)).toBeNull();
+});
+
+test('the cold-launch probe requires the saved vote and consumes only its own fixture', async () => {
+  const pool = 'f'.repeat(32);
+  await expect(probeColdLaunchVault('recover', pool)).rejects.toThrow('missing');
+  const digest = await probeColdLaunchVault('save', pool);
+  expect(digest).toMatch(/^[0-9a-f]{64}$/);
+  await expect(probeColdLaunchVault('save', pool)).rejects.toThrow('already exists');
+  await expect(probeColdLaunchVault('recover', pool)).resolves.toBe(digest);
+  await expect(probeColdLaunchVault('recover', pool)).rejects.toThrow('missing');
 });

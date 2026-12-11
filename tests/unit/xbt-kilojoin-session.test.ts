@@ -8,7 +8,7 @@ import { crypto as bitcoinCrypto, Transaction } from 'bitcoinjs-lib';
 import ecc from '../../blue_modules/noble_ecc';
 import { ParticipantSession, SessionEnvironment } from '../../class/xbt/kilojoin/session';
 import { Round } from '../../class/xbt/kilojoin/round';
-import { Terms, tokenHash, changeMessage, memberMac } from '../../class/xbt/kilojoin/protocol';
+import { Terms, tokenHash, changeMessage, memberMac, termsHash } from '../../class/xbt/kilojoin/protocol';
 import { Coin, coinScript, digest, outpoint, ownershipMessage, Plan, change, changeOf } from '../../class/xbt/kilojoin/transaction';
 import { parseSeat } from '../../class/xbt/kilojoin/roster';
 import { conversationKey, decrypt, encrypt, hash, NostrEvent, signEvent } from '../../class/xbt/kilojoin/crypto';
@@ -22,7 +22,7 @@ const creator = secret(8),
 const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' });
 const n = BigInt('0x' + Buffer.from(rsa.n!, 'base64url').toString('hex'));
 const d = BigInt('0x' + Buffer.from(rsa.d!, 'base64url').toString('hex'));
-async function fixture(type: Coin['type'] = 'p2wpkh', outputs = 1, participants = 2, payments?: number[]) {
+async function fixture(type: Coin['type'] = 'p2wpkh', outputs = 1, participants = 2, payments?: number[], asyncPool = false) {
   let now = 10000,
     counter = 0;
   const script = (i: number) =>
@@ -30,7 +30,9 @@ async function fixture(type: Coin['type'] = 'p2wpkh', outputs = 1, participants 
       ? '0014' + (participants === 2 ? i.toString(16).repeat(40) : i.toString(16).padStart(40, '0'))
       : '5120' + (participants === 2 ? i.toString(16).repeat(64) : i.toString(16).padStart(64, '0'));
   const terms: Terms = {
-    v: payments ? 5 : outputs === 1 ? 3 : 4,
+    ...(asyncPool
+      ? { v: 6 as const, outputs, payments: payments ?? [], async: { vote: 3600, outputs: 1800, sign: 7200, final: 30000 } }
+      : { v: payments ? (5 as const) : outputs === 1 ? (3 as const) : (4 as const) }),
     ...(payments ? { payments, outputs } : {}),
     ...(outputs === 1 ? {} : { outputs }),
     app: 'kilowallet',
@@ -86,7 +88,7 @@ async function fixture(type: Coin['type'] = 'p2wpkh', outputs = 1, participants 
       published.push({ event, isolated });
     },
   };
-  const round = await Round.join('wallet', terms.id, own.coins.map(outpoint), 12000, now, { save: async () => {} });
+  const round = await Round.join('wallet', terms.id, own.coins.map(outpoint), asyncPool ? 30000 : 12000, now, { save: async () => {} });
   const session = new ParticipantSession(
     terms,
     own,
@@ -2201,4 +2203,79 @@ test('signature delivery remains unconfirmed after a lost acknowledgment until t
   expect(f.session.snapshot().ownSignaturesAcknowledged).toBe(true);
   expect(f.session.snapshot().signatures).toEqual(signatures);
   expect(signer).toHaveBeenCalledTimes(1);
+});
+
+test('v6 joins and accepts the welcome only for the exact pool terms', async () => {
+  const f = await fixture('p2wpkh', 1, 2, undefined, true);
+  if (f.terms.v !== 6) throw new Error('Expected v6');
+  const expected = termsHash(f.terms);
+  const own = parseSeat(f.rawSeats[0], f.terms);
+  const changeSig = ecc.signDER(changeMessage(f.terms.id, own.coins, own.change_script, own.change_value), secret(1));
+  await f.session.sendJoin(Buffer.from(changeSig).toString('hex'));
+  const body = JSON.parse(decrypt(f.published[0].event.content, conversationKey(pool, pub(join))));
+  expect(body).toMatchObject({ type: 'join', terms: expected });
+  const welcome = { type: 'welcome', pool_secret: pool.toString('hex'), token: 'ab'.repeat(16), seq: 1 };
+  await expect(f.receive({ ...welcome, terms: '00'.repeat(32) }, true)).rejects.toThrow('terms');
+  await expect(f.receive(welcome, true)).rejects.toThrow('terms');
+  expect(f.session.snapshot().phase).toBe('joining');
+  await f.receive({ ...welcome, terms: expected }, true);
+  await f.session.requestSync();
+  const sync = JSON.parse(decrypt(f.published[1].event.content, conversationKey(pool, pub(pool))));
+  expect(sync).toEqual({ type: 'sync', token_hash: own.token_hash, at: f.env.now(), mac: memberMac(welcome.token, 'sync', f.env.now()) });
+});
+
+test('v6 restores the numbered vote from a creator snapshot and requires a local yes before closing', async () => {
+  const f = await fixture('p2wpkh', 1, 2, undefined, true);
+  if (f.terms.v !== 6) throw new Error('Expected v6');
+  const now = f.env.now(),
+    voteId = '01'.repeat(8);
+  await f.receive({ type: 'welcome', pool_secret: pool.toString('hex'), token: 'ab'.repeat(16), seq: 1, terms: termsHash(f.terms) }, true);
+  const roster = { type: 'roster', seq: 1, seats: f.rawSeats };
+  const vote = { type: 'vote_open', n: 1, seq: 1, vote_id: voteId, by: f.rawSeats[1].token_hash, deadline: now + 3600 };
+  const closing = { type: 'closing', vote_id: voteId, n: 1, seq: 1, round_id: 'ab'.repeat(8), seats: f.rawSeats, deadline: now + 1800 };
+  const snapshot = {
+    type: 'state',
+    final: f.terms.async.final,
+    n: 1,
+    replay: [roster, vote, closing].map(msg => ({ at: now, msg })),
+    vote: { vote_id: voteId, n: 1, seq: 1, accepted: [f.rawSeats[0].token_hash] },
+  };
+  await f.receive(snapshot, false, pool);
+  expect(f.session.snapshot().phase).toBe('open');
+  await f.receive(snapshot);
+  expect(f.session.snapshot()).toMatchObject({ phase: 'voting', voteNumber: 1, voteSequence: 1, deadline: now + 3600 });
+  expect(f.session.snapshot().acknowledgedVote).toBeUndefined();
+  expect(f.published).toHaveLength(0);
+  await f.session.vote(true);
+  await expect(f.session.vote(false)).rejects.toThrow('already answered');
+  const ack = { type: 'vote_ack', n: 1, vote_id: voteId, token_hash: f.rawSeats[0].token_hash, status: 'recorded', accept: true };
+  await f.receive(ack, false, pool);
+  expect(f.session.snapshot().acknowledgedVote).toBeUndefined();
+  await f.receive(ack);
+  expect(f.session.snapshot().acknowledgedVote).toBe(voteId);
+  await f.receive({ ...closing, seq: 2 });
+  expect(f.session.snapshot().phase).toBe('voting');
+  await f.receive({ ...snapshot, n: 2 });
+  expect(f.session.snapshot()).toMatchObject({ phase: 'closing', roundId: closing.round_id, deadline: closing.deadline });
+  expect(f.round.snapshot().phase).toBe('joined');
+  await f.receive({ ...closing, round_id: 'cd'.repeat(8) });
+  expect(f.session.snapshot().roundId).toBe(closing.round_id);
+});
+
+test('v6 buffers votes for a newer roster and never revives a retired vote on replay', async () => {
+  const f = await fixture('p2wpkh', 1, 2, undefined, true);
+  if (f.terms.v !== 6) throw new Error('Expected v6');
+  await f.receive({ type: 'welcome', pool_secret: pool.toString('hex'), token: 'ab'.repeat(16), seq: 1, terms: termsHash(f.terms) }, true);
+  const vote = { type: 'vote_open', n: 2, seq: 2, vote_id: '02'.repeat(8), by: f.rawSeats[1].token_hash, deadline: f.env.now() + 3600 };
+  await f.receive(vote);
+  await f.receive({ type: 'roster', seq: 1, seats: f.rawSeats });
+  expect(f.session.snapshot().phase).toBe('open');
+  await f.receive({ type: 'roster', seq: 2, seats: f.rawSeats });
+  expect(f.session.snapshot().voteNumber).toBe(2);
+  await f.receive({ type: 'reopen', n: 2, vote_id: vote.vote_id, outcome: 'timeout' });
+  await f.receive(vote);
+  f.tick(2001);
+  expect(f.session.snapshot()).toMatchObject({ phase: 'open', endedVoteNumber: 2, deadline: 30000 });
+  await f.receive({ ...vote, n: 3, vote_id: '03'.repeat(8), deadline: f.env.now() + 3600 });
+  expect(f.session.snapshot()).toMatchObject({ phase: 'voting', voteNumber: 3 });
 });

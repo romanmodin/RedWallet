@@ -38,6 +38,26 @@ console.warn = console.log = (...args) => {
   process.stdout.write('\n\t\t' + output + '\n');
 };
 
+async function openSelfTest() {
+  // go to settings, press SelfTest and wait for OK
+  await element(by.id('SettingsButton')).tap();
+  await waitFor(element(by.id('AboutButton')))
+    .toBeVisible()
+    .whileElement(by.id('SettingsRoot'))
+    .scroll(500, 'down');
+  await element(by.id('AboutButton')).tap();
+  // Ensure About has mounted before scrolling — race seen on cold launches
+  // where the scroll fires before the FlatList is in the view hierarchy.
+  await waitFor(element(by.id('AboutScrollView')))
+    .toBeVisible()
+    .withTimeout(15_000);
+  await waitFor(element(by.id('RunSelfTestButton')))
+    .toBeVisible()
+    .whileElement(by.id('AboutScrollView'))
+    .scroll(500, 'down'); // in case emu screen is small and it doesnt fit
+  await tapAndTapAgainIfElementIsNotVisible('RunSelfTestButton', 'SelfTestLoading');
+}
+
 /**
  * this testsuite is for test cases that require no wallets to be present
  */
@@ -47,23 +67,7 @@ describe('RedWallet UI Tests - no wallets', () => {
     await resetSelftestDevice(device);
     await waitForWalletsList();
 
-    // go to settings, press SelfTest and wait for OK
-    await element(by.id('SettingsButton')).tap();
-    await waitFor(element(by.id('AboutButton')))
-      .toBeVisible()
-      .whileElement(by.id('SettingsRoot'))
-      .scroll(500, 'down');
-    await element(by.id('AboutButton')).tap();
-    // Ensure About has mounted before scrolling — race seen on cold launches
-    // where the scroll fires before the FlatList is in the view hierarchy.
-    await waitFor(element(by.id('AboutScrollView')))
-      .toBeVisible()
-      .withTimeout(15_000);
-    await waitFor(element(by.id('RunSelfTestButton')))
-      .toBeVisible()
-      .whileElement(by.id('AboutScrollView'))
-      .scroll(500, 'down'); // in case emu screen is small and it doesnt fit
-    await tapAndTapAgainIfElementIsNotVisible('RunSelfTestButton', 'SelfTestLoading');
+    await openSelfTest();
     // Disable synchronization before START: Detox otherwise waits for the
     // CPU-heavy crypto loops to become idle before returning from the tap.
     // The explicit completion check still requires the self-test to pass.
@@ -86,6 +90,28 @@ describe('RedWallet UI Tests - no wallets', () => {
       await device.enableSynchronization();
     }
     await waitForWalletsList();
+  });
+
+  it('recovers the same encrypted Kilojoin vote after iOS process termination', async () => {
+    if (device.getPlatform() !== 'ios') return;
+    const pool = 'f' + require('crypto').randomBytes(16).toString('hex').slice(1);
+    async function probe(phase, newInstance) {
+      await device.launchApp({
+        newInstance,
+        launchArgs: { KilojoinTestPhase: phase, KilojoinTestPool: pool },
+      });
+      await waitForWalletsList();
+      await openSelfTest();
+      await waitFor(element(by.id('KilojoinColdLaunchResult')))
+        .toBeVisible()
+        .withTimeout(15000);
+      const digest = await extractTextFromElementById('KilojoinColdLaunchResult');
+      assert.match(digest, /^[0-9a-f]{64}$/);
+      return digest;
+    }
+    const saved = await probe('save', true);
+    await device.terminateApp();
+    assert.strictEqual(await probe('recover', false), saved);
   });
 
   const lightningSettingsCase = process.env.REDWALLET_LIGHTNING_SETTINGS_EXIT === 'success' ? it : it.skip;

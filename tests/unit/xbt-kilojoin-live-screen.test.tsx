@@ -1091,3 +1091,22 @@ test('the one-tap consent shows round limits, arms the same attempt and leaves t
   expect(activePool.snapshot()?.automatic).toBe(true);
   expect(mockClose).not.toHaveBeenCalled();
 });
+
+test('v6 discovery shows the open asynchronous pool without offering to reserve coins', async () => {
+  const version = mockTerms.v;
+  try {
+    Object.assign(mockTerms, { v: 6, outputs: 1, payments: [] });
+    const screen = render(<CoinjoinLive experimentalAcknowledged />);
+    await act(async () => {
+      fireEvent.press(screen.getByText('Find pools'));
+    });
+    expect(screen.getByText(/v6 asynchronous pool/)).toBeTruthy();
+    expect(screen.getByText('Connected. Only v6 pools are open.')).toBeTruthy();
+    expect(screen.UNSAFE_getAllByType(Button).find(b => b.props.title === 'Join pool and reserve coins')?.props.disabled).toBe(true);
+    expect(mockJoin).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(mockTerms, { v: version });
+    Reflect.deleteProperty(mockTerms, 'outputs');
+    Reflect.deleteProperty(mockTerms, 'payments');
+  }
+});

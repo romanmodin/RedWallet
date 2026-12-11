@@ -240,17 +240,32 @@ export class KilojoinRelay {
     this.socket?.close();
   }
 }
-/** Separate output socket and identity reduce direct linkage, but do NOT hide the device IP. */
-export async function publishIsolated(event: NostrEvent, factory?: SocketFactory): Promise<void> {
+export type OutputReceipt = { creator: string; accepts: (event: NostrEvent) => boolean };
+
+/** The output and its acknowledgment use their own socket and one-time identity. */
+export async function publishIsolated(event: NostrEvent, factory?: SocketFactory, receipt?: OutputReceipt): Promise<void> {
+  let settle: (accepted: boolean) => void = () => {};
+  const acknowledged = new Promise<boolean>(resolve => {
+    settle = resolve;
+  });
   const relay = new KilojoinRelay(
-    async () => {},
-    () => {},
+    async reply => {
+      if (receipt?.accepts(reply)) settle(true);
+    },
+    () => settle(false),
     factory,
   );
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await relay.connect();
+    if (receipt) {
+      relay.subscribe([receipt.creator], [event.pubkey], event.created_at - 60);
+      timer = setTimeout(() => settle(false), 20000);
+    }
     await relay.publish(event);
+    if (receipt && !(await acknowledged)) throw new Error('Creator did not acknowledge output');
   } finally {
+    clearTimeout(timer);
     relay.close();
   }
 }

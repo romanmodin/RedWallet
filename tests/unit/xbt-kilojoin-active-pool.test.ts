@@ -162,3 +162,44 @@ test('authorized round requests closing once, respects a saved vote and waits fo
   await f.owner.advance(55);
   expect(broadcast).toHaveBeenCalledTimes(1);
 });
+
+test('v6 retries an outstanding protocol message on the foreground timer without new signing consent', async () => {
+  const f = fixture();
+  const refreshAsyncRound = jest.fn<Promise<void>, [number]>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  const approve = jest.fn();
+  Object.assign(f.client, { terms: { v: 6 }, refreshAsyncRound, approve });
+  await f.owner.start(wallet, f.join);
+  f.emit({
+    session: { phase: 'review', deadline: 1000 },
+    journal: { phase: 'review', deadline: 1200, commitment: 'current' },
+  } as ClientView);
+  await f.owner.advance(10);
+  await f.owner.advance(39);
+  await f.owner.advance(40);
+  expect(refreshAsyncRound.mock.calls.map(args => args[0])).toEqual([10, 40]);
+  expect(approve).not.toHaveBeenCalled();
+});
+
+test('a foreground refresh invalidating a v6 review cannot approve its stale commitment', async () => {
+  const f = fixture();
+  const review = {
+    session: { phase: 'review', deadline: 100 },
+    journal: { phase: 'review', deadline: 120, commitment: 'previous' },
+    review: {},
+  } as ClientView;
+  const approve = jest.fn();
+  const refreshAsyncRound = jest.fn(async () => {
+    f.emit({ ...review, error: 'Round review changed' });
+  });
+  Object.assign(f.client, { terms: { v: 6 }, refreshAsyncRound, approve });
+  await f.owner.start(wallet, f.join);
+  f.emit(review);
+  f.owner.setAutomatic(f.client, true);
+  await f.owner.advance(10);
+  await f.owner.advance(11);
+  expect(refreshAsyncRound).toHaveBeenCalledTimes(1);
+  expect(approve).not.toHaveBeenCalled();
+  f.emit({ ...review, journal: { ...review.journal, commitment: 'current' } });
+  await f.owner.advance(12);
+  expect(approve.mock.calls).toEqual([['current']]);
+});

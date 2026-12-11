@@ -221,6 +221,13 @@ jobs:
           CCACHE_BINARY: /opt/homebrew/bin/ccache
         run: bundle exec ruby .github/scripts/test-ios-fabric-unmount.rb
 
+      - name: Compile standalone KiloJoin QA app for physical iPhone
+        if: github.repository == 'romanmodin/RedWallet' && github.event.pull_request.number == 348
+        env:
+          RCT_NO_LAUNCH_PACKAGER: "1"
+          CCACHE_BINARY: /opt/homebrew/bin/ccache
+        run: bundle exec ruby tests/native/kilojoin/device/build.rb "$RUNNER_TEMP/kilojoin-device"
+
   test:
     if: ${{ always() && !cancelled() && (needs.build.result == 'success' || inputs.source_run_id != '') }}
     runs-on: macos-26
@@ -292,6 +299,12 @@ jobs:
             exit 1
           fi
           echo "REDWALLET_PREBOOT_SIMULATOR=$UDID" >> "$GITHUB_ENV"
+
+      - name: Verify reserved KiloJoin vote after background and foreground
+        id: kilojoin_foreground
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash tests/native/kilojoin/run-foreground-ios.sh
 
       - name: Prepare pristine self-test simulator
         id: pristine_simulator
@@ -367,3 +380,7 @@ jobs:
         with:
           name: e2e-ios-videos
           path: ./artifacts/
+
+      - name: Require successful KiloJoin foreground recovery
+        if: ${{ !cancelled() && steps.kilojoin_foreground.outcome == 'failure' }}
+        run: exit 1

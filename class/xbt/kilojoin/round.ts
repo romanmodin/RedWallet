@@ -12,6 +12,7 @@ export type Journal = {
   poolId: string;
   /** Separates retries within one pool; absent only in legacy journals. */
   attemptId?: string;
+  protocol?: 6;
   phase: Phase;
   reserved: string[];
   deadline: number;
@@ -31,6 +32,7 @@ export function validateJournal(value: unknown): Journal {
   const j = value as Journal;
   if (
     j.version !== 1 ||
+    (j.protocol !== undefined && (j.protocol !== 6 || !j.attemptId)) ||
     typeof j.walletId !== 'string' ||
     !j.walletId ||
     typeof j.poolId !== 'string' ||
@@ -87,9 +89,11 @@ export class Round {
     now: number,
     store: JournalStore,
     attemptId?: string,
+    protocol?: 6,
   ): Promise<Round> {
     if (
       !walletId ||
+      (protocol === 6 && !attemptId) ||
       !/^[0-9a-f]{16,64}$/.test(poolId) ||
       (attemptId !== undefined && !/^[0-9a-f]{64}$/.test(attemptId)) ||
       selected.length < 1 ||
@@ -106,6 +110,7 @@ export class Round {
       version: 1,
       walletId,
       poolId,
+      ...(protocol === 6 ? { protocol } : {}),
       ...(attemptId === undefined ? {} : { attemptId }),
       phase: 'joined',
       reserved: [...selected],
@@ -118,6 +123,13 @@ export class Round {
   static async restore(value: unknown, walletId: string, now: number, store: JournalStore): Promise<Round> {
     const journal = validateJournal(value);
     if (journal.walletId !== walletId || !Number.isSafeInteger(now) || now < 0) throw new Error('Wrong journal wallet/time');
+    if (journal.protocol === 6) {
+      if (journal.phase === 'approved') {
+        journal.phase = 'review';
+        await store.save(clone(journal));
+      }
+      return new Round(journal, store);
+    }
     // A restart never retains approval. Signed or possibly shared inputs remain locked.
     if (['signed', 'uncertain'].includes(journal.phase)) journal.phase = 'uncertain';
     else if (!['complete', 'aborted'].includes(journal.phase)) {
@@ -198,7 +210,7 @@ export class Round {
       !['signed', 'uncertain'].includes(this.journal.phase) ||
       confirmedTxid !== this.journal.reviewedId ||
       !Number.isSafeInteger(confirmations) ||
-      confirmations < 1
+      confirmations < (this.journal.protocol === 6 ? 6 : 1)
     )
       throw new Error('Unconfirmed round');
     await this.transition({ ...this.journal, phase: 'complete', reserved: [] });

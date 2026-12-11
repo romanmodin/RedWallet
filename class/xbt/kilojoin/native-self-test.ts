@@ -61,3 +61,33 @@ export async function runKilojoinNativeSelfTest(): Promise<void> {
   }
   await runKilojoinStartupSelfTest();
 }
+
+/** Two-process iOS simulator probe. Only the fixture fingerprint leaves the vault. */
+export async function probeColdLaunchVault(mode: 'save' | 'recover', poolId: string): Promise<string> {
+  if (!/^f[0-9a-f]{31}$/.test(poolId)) throw new Error('Invalid test pool');
+  const walletId = 'kilojoin-v6-cold-launch-selftest';
+  const vault = new SessionVault(walletId, poolId);
+  const service = 'redwallet.kilojoin.v1.' + utf8Hash(JSON.stringify([walletId, poolId])).toString('hex');
+  if (mode === 'save') {
+    if ((await vault.load()) !== null) throw new Error('Cold launch fixture already exists');
+    const state: SessionState = {
+      phase: 'voting',
+      sequence: 2,
+      seats: [],
+      signatures: {},
+      deadline: 2000000000,
+      voteNumber: 1,
+      voteSequence: 2,
+      voteId: Buffer.from(nativeEntropy(16)).toString('hex'),
+      poolSecret: Buffer.from(nativeEntropy(32)).toString('hex'),
+    };
+    await vault.save(state);
+    return utf8Hash(JSON.stringify(state)).toString('hex');
+  }
+  const recovered = await vault.load();
+  if (!recovered) throw new Error('Cold launch fixture missing');
+  const fingerprint = utf8Hash(JSON.stringify(recovered)).toString('hex');
+  await AsyncStorage.removeItem(service);
+  await Keychain.resetGenericPassword({ service });
+  return fingerprint;
+}

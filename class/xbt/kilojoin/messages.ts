@@ -15,6 +15,7 @@ export type Message = Readonly<{
 // Dropping an envelope is distinct from a validated state/transaction failure.
 export class IgnoredEnvelope extends Error {}
 const creatorTypes = new Set(['roster', 'vote_open', 'reopen', 'closing', 'blind_sig', 'outputs', 'abort']);
+const asyncCreatorTypes = new Set(['vote_ack', 'state']);
 const memberTypes = new Set(['close_request', 'vote', 'blind', 'sig', 'tx', 'leave']);
 const pub = (secret: Uint8Array): string => {
   if (!ecc.isPrivate(secret)) throw new Error('Invalid session secret');
@@ -33,6 +34,7 @@ export class MessageInbox {
     private readonly pool: string,
     joinSecret: Uint8Array,
     private readonly startedAt: number,
+    private readonly asyncPool = false,
   ) {
     hex(creator, 32);
     hex(pool, 32);
@@ -89,7 +91,10 @@ export class MessageInbox {
       throw new IgnoredEnvelope('Invalid message body');
     if (channel === 'direct') {
       if (!['welcome', 'reject'].includes(body.type)) throw new IgnoredEnvelope('Invalid direct message type');
-    } else if (!(isCreator ? creatorTypes : memberTypes).has(body.type)) {
+    } else if (
+      !(isCreator ? creatorTypes : memberTypes).has(body.type) &&
+      !(this.asyncPool && isCreator && asyncCreatorTypes.has(body.type))
+    ) {
       throw new IgnoredEnvelope('Unauthorized message type');
     }
     // Shared pool keys prove membership, NOT the identity of a particular member.
