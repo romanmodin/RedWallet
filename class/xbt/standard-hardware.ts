@@ -125,7 +125,9 @@ export async function verifyStandardHardwareFunding(
     const missing = [...new Set(ids)].filter(id => !transactions.has(id));
     if (!missing.length) return;
     if (transactions.size + missing.length > MAX_TRANSACTIONS) throw new Error('Protection verification exceeds ancestor limit');
+    source.assertCurrent?.();
     const result = await source.raw(missing);
+    source.assertCurrent?.();
     for (const id of missing) {
       const raw = result[id];
       if (typeof raw !== 'string' || !raw || raw.length > 2_000_000)
@@ -205,30 +207,47 @@ export async function verifyStandardHardwareFunding(
       throw new Error('Protection unverified: funding output mismatch');
     if (input.address !== destination) throw new Error('Protection unverified: funding address mismatch');
   }
-  const exclusiveInput = skipReplayCheck ? undefined : await findExclusiveInput(inputs, source);
-  if (!skipReplayCheck && !exclusiveInput) {
-    for (const input of inputs) await verify(input.txid, 0, input);
-  }
-  const addresses = [...new Set([...confirmations.values()].flatMap(values => [...values]))];
-  const histories = await source.history(addresses);
-  const tip = await source.tip();
-  if (tip === null || !Number.isSafeInteger(tip)) throw new Error('Protection unverified: current XBT tip unavailable');
-  for (const [id, destinations] of confirmations) {
-    for (const destination of destinations) {
-      const entries = histories[destination]?.filter(entry => entry.tx_hash === id) ?? [];
-      const height = entries[0]?.height;
-      const consistent = height !== undefined && Number.isSafeInteger(height) && entries.every(entry => entry.height === height);
-      if (consistent && height >= ACTIVATION && tip - height + 1 >= 6) continue;
-      if (!skipReplayCheck) throw new Error('Protection unverified: funding ancestry needs six XBT confirmations');
-      if (!consistent || height > tip) throw new Error('The XBT node could not confirm the selected coin. Check it in Coin Control.');
-      if (height > 0 && height < ACTIVATION) throw new Error('This coin predates XBT activation. Choose another coin in Coin Control.');
-      const confirmations = height > 0 ? tip - height + 1 : 0;
-      throw new Error(`This coin has ${confirmations} of the six XBT confirmations needed. Check it in Coin Control.`);
+  const verifyConfirmations = async () => {
+    const addresses = [...new Set([...confirmations.values()].flatMap(values => [...values]))];
+    source.assertCurrent?.();
+    const histories = await source.history(addresses);
+    source.assertCurrent?.();
+    const tip = await source.tip();
+    source.assertCurrent?.();
+    if (tip === null || !Number.isSafeInteger(tip)) throw new Error('Protection unverified: current XBT tip unavailable');
+    for (const [id, destinations] of confirmations) {
+      for (const destination of destinations) {
+        const entries = histories[destination]?.filter(entry => entry.tx_hash === id) ?? [];
+        const height = entries[0]?.height;
+        const consistent = height !== undefined && Number.isSafeInteger(height) && entries.every(entry => entry.height === height);
+        if (consistent && height >= ACTIVATION && tip - height + 1 >= 6) continue;
+        if (!skipReplayCheck) throw new Error('Protection unverified: funding ancestry needs six XBT confirmations');
+        if (!consistent || height > tip) throw new Error('The XBT node could not confirm the selected coin. Check it in Coin Control.');
+        if (height > 0 && height < ACTIVATION) throw new Error('This coin predates XBT activation. Choose another coin in Coin Control.');
+        const confirmations = height > 0 ? tip - height + 1 : 0;
+        throw new Error(`This coin has ${confirmations} of the six XBT confirmations needed. Check it in Coin Control.`);
+      }
     }
-  }
-  if (!skipReplayCheck && !exclusiveInput) {
-    if (!source.separation) throw new Error('Protection unverified: separation verifier unavailable');
-    await source.separation([...roots.values()]);
+  };
+  let exclusiveInput: FundingProof['exclusiveInput'];
+  if (skipReplayCheck) {
+    await verifyConfirmations();
+  } else {
+    try {
+      for (const input of inputs) await verify(input.txid, 0, input);
+      await verifyConfirmations();
+      if (!source.separation) throw new Error('Protection unverified: separation verifier unavailable');
+      await source.separation([...roots.values()]);
+    } catch (fundingError) {
+      source.assertCurrent?.();
+      exclusiveInput = await findExclusiveInput(inputs, source);
+      if (!exclusiveInput) throw fundingError;
+      // The alternative proof binds the selected outpoint directly. Confirm every
+      // selected output, without inheriting unrelated ancestors of the failed proof.
+      confirmations.clear();
+      for (const input of inputs) recordOutput(input.txid, input.vout);
+      await verifyConfirmations();
+    }
   }
   // PSBTs contain their immediate funding transactions, not the entire ancestry.
   return {
