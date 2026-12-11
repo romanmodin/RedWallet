@@ -169,6 +169,7 @@
 		0D7A69CCF66CE97267B454DD /* RedWalletSeparationHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CC855614FADEC24181B4721 /* RedWalletSeparationHTTP.swift */; };
 		776288864BA0BFBA592CC12A /* RedWalletSeparationHTTP.m in Sources */ = {isa = PBXBuildFile; fileRef = 01F40A7F2C5161CEC14C681B /* RedWalletSeparationHTTP.m */; };
 		B74C90E1209B11FF90000001 /* ReticulumGateway.m in Sources */ = {isa = PBXBuildFile; fileRef = B74C90E1209B11FF90000002 /* ReticulumGateway.m */; };
+		B74C91F2209B11FF90000001 /* ReticulumBluetooth.m in Sources */ = {isa = PBXBuildFile; fileRef = B74C91F2209B11FF90000002 /* ReticulumBluetooth.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -399,6 +400,7 @@
 		4CC855614FADEC24181B4721 /* RedWalletSeparationHTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RedWalletSeparationHTTP.swift; path = "../blue_modules/redwallet-separation-http/ios/RedWalletSeparationHTTP.swift"; sourceTree = "<group>"; };
 		01F40A7F2C5161CEC14C681B /* RedWalletSeparationHTTP.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = RedWalletSeparationHTTP.m; path = "../blue_modules/redwallet-separation-http/ios/RedWalletSeparationHTTP.m"; sourceTree = "<group>"; };
 		B74C90E1209B11FF90000002 /* ReticulumGateway.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = ReticulumGateway.m; path = "BlueWallet/ReticulumGateway.m"; sourceTree = "<group>"; };
+		B74C91F2209B11FF90000002 /* ReticulumBluetooth.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = ReticulumBluetooth.m; path = "BlueWallet/ReticulumBluetooth.m"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -469,6 +471,7 @@
 				B461B851299599F800E431AA /* AppDelegate.swift */,
 				01F40A7F2C5161CEC14C681B /* RedWalletSeparationHTTP.m */,
 				B74C90E1209B11FF90000002 /* ReticulumGateway.m */,
+				B74C91F2209B11FF90000002 /* ReticulumBluetooth.m */,
 				4CC855614FADEC24181B4721 /* RedWalletSeparationHTTP.swift */,
 				A422AE63647C9D5EBBBC0093 /* SeparationHTTPTransport.swift */,
 				32C7944323B8879D00BE2AFA /* BlueWalletRelease.entitlements */,
@@ -1099,6 +1102,7 @@
 				B461B852299599F800E431AA /* AppDelegate.swift in Sources */,
 				776288864BA0BFBA592CC12A /* RedWalletSeparationHTTP.m in Sources */,
 				B74C90E1209B11FF90000001 /* ReticulumGateway.m in Sources */,
+				B74C91F2209B11FF90000001 /* ReticulumBluetooth.m in Sources */,
 				0D7A69CCF66CE97267B454DD /* RedWalletSeparationHTTP.swift in Sources */,
 				9DC535CE4ABC663875ABAC85 /* SeparationHTTPTransport.swift in Sources */,
 				B44033F42BCC377F00162242 /* WidgetData.swift in Sources */,

@@ -121,6 +121,10 @@
   "send": {
     "provided_address_is_invoice": "This address appears to be for a Lightning invoice. Please, go to your Lightning wallet in order to make a payment for this invoice.",
     "regular_broadcast": "Use regular broadcast",
+    "reticulum_use_wifi": "Use Wi-Fi gateway",
+    "reticulum_use_ble": "Use Bluetooth gateway",
+    "reticulum_scan_invite": "Scan gateway invitation",
+    "reticulum_invite": "One-time Bluetooth invitation",
     "reticulum_gateway": "Use Reticulum gateway",
     "reticulum_address": "Gateway HTTPS address",
     "reticulum_code": "Gateway access code",

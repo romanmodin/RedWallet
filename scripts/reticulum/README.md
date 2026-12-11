@@ -34,3 +34,36 @@ python3 gateway.py --config ./gateway-config --identity ./gateway.id --network r
 ```
 
 The sender identity and receiver public key stay fixed across requests. This implementation permits one in-flight submission per gateway. It makes one Reticulum request per explicit send. There is no offline queue or automatic rebroadcast.
+
+## Bluetooth handoff on iPhone
+
+A Linux gateway with BlueZ and a BLE adapter can advertise a one-time RedWallet invitation.
+The iPhone must be within Bluetooth range of the gateway. The gateway still needs a Reticulum
+path to the configured receiver. This GATT service is specific to RedWallet. Start the transfer
+with RedWallet in the foreground.
+
+Install `bluez-peripheral==0.2.0a5` in the gateway's Python environment. With the same
+receiver and identities described above, run the following on the Linux gateway:
+
+```sh
+python3 bluetooth_gateway.py --config ./gateway-config --identity ./gateway.id \
+  --network regtest --receiver-public RECEIVER_PUBLIC_KEY_HEX
+```
+
+The gateway displays a private invitation on its terminal. In the XBT broadcast tool,
+choose **Use Reticulum gateway**, then **Use Bluetooth gateway** and enter the invitation.
+Alternatively use `--invite-file` with a new file in a private directory and render it locally
+with `qrencode -t ANSIUTF8 < invitation-file` to use **Scan gateway invitation**.
+The gateway advertises for five minutes. The first authenticated request consumes the invitation
+even if the node's result is unknown. Check the transaction ID before attempting another send.
+
+The invitation contains a random 256-bit key. Its hash identifies the advertised service.
+AES-GCM authenticates the signed transaction and network. The receipt also authenticates the
+request nonce. RedWallet verifies the network, transaction ID and full transaction digest before
+showing acceptance. The BLE characteristic UUIDs and fragment format are defined in
+`bluetooth_gateway.py` and `ReticulumBluetooth.m`.
+
+On a Linux test machine with BlueZ, the existing regtest command accepts `--bluetooth-gatt`.
+This registers the service and advertisement on the adapter and calls the fragment handler locally.
+It verifies node acceptance, exact bytes and one synthetic confirmation. Over-the-air transport,
+pairing prompts, range and phone-lock behavior require a physical iPhone.

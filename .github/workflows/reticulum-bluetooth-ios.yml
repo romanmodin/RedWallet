@@ -1,0 +1,47 @@
+name: Compile Reticulum Bluetooth iOS bridge
+on:
+  push:
+    branches: [feat/reticulum-regtest-transport]
+    paths: ['ios/BlueWallet/ReticulumBluetooth.m', '.github/workflows/reticulum-bluetooth-ios.yml']
+  pull_request:
+    paths: ['ios/BlueWallet/ReticulumBluetooth.m', '.github/workflows/reticulum-bluetooth-ios.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - name: Load the React Native headers pinned in package-lock
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const fs = require('node:fs');
+          const {createHash} = require('node:crypto');
+          const dep = require('./package-lock.json').packages['node_modules/react-native'];
+          (async () => {
+            const url = new URL(dep.resolved);
+            if (url.origin !== 'https://registry.npmjs.org') throw Error('Unexpected package source');
+            const res = await fetch(url);
+            if (!res.ok) throw Error('Package download failed');
+            const bytes = Buffer.from(await res.arrayBuffer());
+            if ('sha512-' + createHash('sha512').update(bytes).digest('base64') !== dep.integrity) throw Error('Integrity mismatch');
+            fs.writeFileSync(process.env.RUNNER_TEMP + '/react-native.tgz', bytes);
+          })().catch(error => { console.error(error); process.exit(1); });
+          JS
+          cd "$RUNNER_TEMP"
+          tar -xzf react-native.tgz package/React/Base package/ReactApple/Libraries/RCTFoundation/RCTDeprecation/Exported
+          mkdir -p headers
+          ln -s "$RUNNER_TEMP/package/React/Base" headers/React
+          ln -s "$RUNNER_TEMP/package/ReactApple/Libraries/RCTFoundation/RCTDeprecation/Exported" headers/RCTDeprecation
+      - name: Compile the bridge against the iPhone and iPhone simulator SDKs
+        run: |
+          set -euo pipefail
+          for sdk in iphoneos iphonesimulator; do
+            target=arm64-apple-ios16.0
+            if [ "$sdk" = iphonesimulator ]; then target="$target-simulator"; fi
+            xcrun --sdk "$sdk" clang -target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
+              -fobjc-arc -fmodules -Werror=objc-method-access -I"$RUNNER_TEMP/headers" \
+              -c ios/BlueWallet/ReticulumBluetooth.m -o "$RUNNER_TEMP/ReticulumBluetooth-$sdk.o"
+          done

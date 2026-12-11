@@ -204,3 +204,49 @@ describe('Reticulum Wi-Fi gateway', () => {
     expect(mockBroadcastTx).not.toHaveBeenCalled();
   });
 });
+
+describe('Reticulum Bluetooth gateway', () => {
+  const previous = [NativeModules.ReticulumGateway, NativeModules.ReticulumBluetooth];
+  const key = Buffer.alloc(32, 7);
+  const signed = fixture.signed.goodHex;
+  const raw = Buffer.from(signed, 'hex');
+  const txid = bitcoin.Transaction.fromBuffer(raw).getId();
+  const digest = Buffer.from(bitcoin.crypto.sha256(raw)).toString('hex');
+  const exchange = jest.fn();
+  beforeEach(() => {
+    NativeModules.ReticulumGateway = { submit: jest.fn() };
+    NativeModules.ReticulumBluetooth = { exchange };
+    jest.spyOn(require('../../class/rng'), 'randomBytes').mockResolvedValue(Buffer.alloc(12, 1));
+  });
+  afterEach(() => {
+    [NativeModules.ReticulumGateway, NativeModules.ReticulumBluetooth] = previous;
+    jest.restoreAllMocks();
+  });
+  it.each(['accepted', 'wrong receipt', 'wrong request', 'tampered'])('checks the encrypted %s response', async variant => {
+    const { gcm } = require('@noble/ciphers/aes');
+    exchange.mockImplementationOnce(async (service, encoded) => {
+      const expected = Buffer.from(bitcoin.crypto.sha256(key)).toString('hex').slice(0, 32);
+      expect(service.replace(/-/g, '')).toEqual(expected);
+      const packet = Buffer.from(encoded, 'base64');
+      const iv = packet.subarray(0, 12);
+      const context = Buffer.from('RedWallet BLE v1/regtest');
+      expect(Buffer.from(gcm(key, iv, context).decrypt(packet.subarray(12)))).toEqual(raw);
+      const responseNonce = Buffer.alloc(12, 2);
+      const aad = Buffer.concat([context, Buffer.from('/receipt/'), variant === 'wrong request' ? responseNonce : iv]);
+      const data = { network: 'regtest', txid, sha256: variant === 'wrong receipt' ? '' : digest, status: 'accepted' };
+      const body = gcm(key, responseNonce, aad).encrypt(Buffer.from(JSON.stringify(data)));
+      if (variant === 'tampered') body[body.length - 1] ^= 1;
+      return Buffer.concat([responseNonce, body]).toString('base64');
+    });
+    const view = render(<Broadcast />);
+    fireEvent.press(view.getByText('Use Reticulum gateway'));
+    fireEvent.press(view.getByText('Use Bluetooth gateway'));
+    fireEvent.changeText(view.getByLabelText('One-time Bluetooth invitation'), 'rwble1:' + key.toString('hex'));
+    fireEvent.changeText(view.getByTestId('TxHex'), signed);
+    fireEvent.press(view.getByTestId('BroadcastButton'));
+    await waitFor(() => expect(view.getByText(variant === 'accepted' ? txid : loc.send.broadcastError)).toBeTruthy());
+    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(NativeModules.ReticulumGateway.submit).not.toHaveBeenCalled();
+    expect(BlueElectrum.ensureConnected).not.toHaveBeenCalled();
+  });
+});

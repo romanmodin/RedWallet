@@ -28,6 +28,7 @@ const Broadcast: React.FC = () => {
   const [tx, setTx] = useState<string | undefined>();
   const [txHex, setTxHex] = useState<string | undefined>();
   const [useGateway, setUseGateway] = useState(false);
+  const [bluetooth, setBluetooth] = useState(false);
   const [gateway, setGateway] = useState('');
   const [code, setCode] = useState('');
   const inFlight = useRef(false);
@@ -59,7 +60,7 @@ const Broadcast: React.FC = () => {
       // Check complete byte pairs because hex decoding can ignore invalid suffixes.
       if (!txHex || !/^(?:[0-9a-f]{2})+$/i.test(txHex)) throw new Error(loc.errors.broadcast);
       if (useGateway) {
-        const id = await sendViaReticulum(gateway, code, txHex);
+        const id = await sendViaReticulum(gateway, code, txHex, bluetooth);
         setTx(id);
         setCode('');
         setBroadcastResult(BROADCAST_RESULT.success);
@@ -157,27 +158,50 @@ const Broadcast: React.FC = () => {
                     title={useGateway ? loc.send.regular_broadcast : loc.send.reticulum_gateway}
                     onPress={() => {
                       setUseGateway(!useGateway);
+                      setCode('');
                       setBroadcastResult(BROADCAST_RESULT.none);
                     }}
                     disabled={broadcastResult === BROADCAST_RESULT.pending}
                   />
                   {useGateway && (
                     <>
+                      {NativeModules.ReticulumBluetooth && (
+                        <Button
+                          title={bluetooth ? loc.send.reticulum_use_wifi : loc.send.reticulum_use_ble}
+                          disabled={broadcastResult === BROADCAST_RESULT.pending}
+                          onPress={() => {
+                            setBluetooth(!bluetooth);
+                            setCode('');
+                          }}
+                        />
+                      )}
+                      {!bluetooth && (
+                        <TextInput
+                          accessibilityLabel={loc.send.reticulum_address}
+                          placeholder="https://gateway.local:8443"
+                          style={{ color: colors.foregroundColor }}
+                          placeholderTextColor={colors.placeholderTextColor}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          keyboardType="url"
+                          value={gateway}
+                          onChangeText={setGateway}
+                          editable={broadcastResult !== BROADCAST_RESULT.pending}
+                        />
+                      )}
+                      {bluetooth && (
+                        <Button
+                          title={loc.send.reticulum_scan_invite}
+                          disabled={broadcastResult === BROADCAST_RESULT.pending}
+                          onPress={async () => {
+                            const invitation = await scanQrHelper();
+                            if (invitation) setCode(invitation.trim());
+                          }}
+                        />
+                      )}
                       <TextInput
-                        accessibilityLabel={loc.send.reticulum_address}
-                        placeholder="https://gateway.local:8443"
-                        style={{ color: colors.foregroundColor }}
-                        placeholderTextColor={colors.placeholderTextColor}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        keyboardType="url"
-                        value={gateway}
-                        onChangeText={setGateway}
-                        editable={broadcastResult !== BROADCAST_RESULT.pending}
-                      />
-                      <TextInput
-                        accessibilityLabel={loc.send.reticulum_code}
-                        placeholder={loc.send.reticulum_code}
+                        accessibilityLabel={bluetooth ? loc.send.reticulum_invite : loc.send.reticulum_code}
+                        placeholder={bluetooth ? loc.send.reticulum_invite : loc.send.reticulum_code}
                         style={{ color: colors.foregroundColor }}
                         placeholderTextColor={colors.placeholderTextColor}
                         autoCapitalize="none"
@@ -199,18 +223,14 @@ const Broadcast: React.FC = () => {
                   broadcastResult === BROADCAST_RESULT.pending ||
                   txHex?.length === 0 ||
                   txHex === undefined ||
-                  (useGateway && (!gateway.trim() || !code.trim()))
+                  (useGateway && ((!bluetooth && !gateway.trim()) || !code.trim()))
                 }
                 testID="BroadcastButton"
               />
 
               <BlueSpacing10 />
 
-              <Button
-                title={loc.multisig.scan_or_open_file}
-                onPress={handleQRScan}
-                disabled={broadcastResult === BROADCAST_RESULT.pending}
-              />
+              <Button title={loc.multisig.scan_or_open_file} onPress={handleQRScan} disabled={broadcastResult === BROADCAST_RESULT.pending} />
 
               <BlueSpacing20 />
             </>

@@ -83,7 +83,7 @@ def signed_fixture(coinbase, pub, key, spk):
     return tx
 
 
-def probe(work, stack):
+def probe(work, stack, bluetooth=False):
     node_dir = work / "node"
     node_dir.mkdir()
     rpc_port, mesh_port, web_port = port(), port(), port()
@@ -156,15 +156,25 @@ def probe(work, stack):
     tx.vin[0].witness.items[0] = invalid[:-1] + bytes([1])
     assert post(tx.serialize().hex().encode(), code)["status"] == "rejected"
     assert json.loads(rpc("getrawmempool")) == []
-    receipt = post(raw.hex().encode(), code)
+    if bluetooth:
+        import asyncio
+        from check_bluetooth_gatt import exercise
+        mesh_config(work, "bluetooth", mesh_port)
+        receipt = asyncio.run(exercise(work / "bluetooth", identities["gateway"], identities["receiver"], raw))
+    else:
+        receipt = post(raw.hex().encode(), code)
     assert receipt == {"status": "accepted", "network": "regtest", "txid": tx.txid().hex(), "sha256": hashlib.sha256(raw).hexdigest()}, receipt
     assert rpc("getrawtransaction", receipt["txid"]) == raw.hex()
     block = json.loads(rpc("generatetoaddress", 1, address))[0]
     assert receipt["txid"] in json.loads(rpc("getblock", block))["tx"]
-    print(json.dumps({"transport": "HTTPS + Reticulum TCP loopback", "network": "XBT regtest", "receipt": receipt,
+    print(json.dumps({"transport": ("local GATT handler + Reticulum TCP loopback" if bluetooth else "HTTPS + Reticulum TCP loopback"), "network": "XBT regtest", "receipt": receipt,
                       "confirmation": 1, "unauthorized_http": 403, "wrong_network_http": 404, "invalid_signature": "rejected"}), flush=True)
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bluetooth-gatt", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="rw-reticulum-") as temp, ExitStack() as services:
-        probe(Path(temp), services)
+        probe(Path(temp), services, args.bluetooth_gatt)
