@@ -1,5 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { NativeModules } from 'react-native';
+import fixture from '../fixtures/xbt-knots-regtest-acceptance.json';
 import * as bitcoin from 'bitcoinjs-lib';
 import Broadcast from '../../screen/send/Broadcast';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
@@ -7,7 +9,9 @@ import presentAlert from '../../components/Alert';
 import { majorTomToGroundControl } from '../../blue_modules/notifications';
 import loc from '../../loc';
 
-jest.mock('../../blue_modules/BlueElectrum', () => ({ ensureConnected: jest.fn() }));
+jest.mock('../../blue_modules/BlueElectrum', () => ({
+  ensureConnected: jest.fn(),
+}));
 jest.mock('../../class/wallets/hd-segwit-bech32-wallet', () => ({
   HDSegwitBech32Wallet: jest.fn().mockImplementation(() => ({ broadcastTx: mockBroadcastTx })),
 }));
@@ -15,15 +19,28 @@ jest.mock('../../components/Alert', () => jest.fn());
 jest.mock('../../blue_modules/hapticFeedback', () => ({
   __esModule: true,
   default: jest.fn(),
-  HapticFeedbackTypes: { NotificationSuccess: 'notificationSuccess', NotificationError: 'notificationError' },
+  HapticFeedbackTypes: {
+    NotificationSuccess: 'notificationSuccess',
+    NotificationError: 'notificationError',
+  },
 }));
-jest.mock('../../blue_modules/notifications', () => ({ majorTomToGroundControl: jest.fn() }));
+jest.mock('../../blue_modules/notifications', () => ({
+  majorTomToGroundControl: jest.fn(),
+}));
 jest.mock('../../helpers/scan-qr', () => ({ scanQrHelper: jest.fn() }));
-jest.mock('../../components/BlueBigCheckmark', () => ({ BlueBigCheckmark: () => null }));
-jest.mock('../../components/themes', () => ({ useTheme: () => ({ colors: {} }) }));
+jest.mock('../../components/BlueBigCheckmark', () => ({
+  BlueBigCheckmark: () => null,
+}));
+jest.mock('../../components/themes', () => ({
+  useTheme: () => ({ colors: {} }),
+}));
 jest.mock('../../components/SettingsSection', () => {
   const { View } = require('react-native');
-  return { SettingsScrollView: View, SettingsSection: View, settingsCardContent: {} };
+  return {
+    SettingsScrollView: View,
+    SettingsSection: View,
+    settingsCardContent: {},
+  };
 });
 jest.mock('../../components/Button', () => {
   const { Pressable, Text } = require('react-native');
@@ -78,7 +95,12 @@ test('empty or whitespace-only input cannot start a broadcast', () => {
 test('valid input still requires connectivity before broadcasting', async () => {
   (BlueElectrum.ensureConnected as jest.Mock).mockResolvedValue(false);
   const view = submit(hex);
-  await waitFor(() => expect(presentAlert).toHaveBeenCalledWith({ title: loc.errors.error, message: loc.errors.network }));
+  await waitFor(() =>
+    expect(presentAlert).toHaveBeenCalledWith({
+      title: loc.errors.error,
+      message: loc.errors.network,
+    }),
+  );
   expect(view.getByText(loc.send.broadcastError)).toBeTruthy();
   expect(mockBroadcastTx).not.toHaveBeenCalled();
   expect(majorTomToGroundControl).not.toHaveBeenCalled();
@@ -112,4 +134,73 @@ test.each([false, new Error('Server rejected transaction')])('never shows succes
   expect(view.queryByText(transaction.getId())).toBeNull();
   expect(majorTomToGroundControl).not.toHaveBeenCalled();
   expect(mockBroadcastTx).toHaveBeenCalledTimes(1);
+});
+
+describe('Reticulum Wi-Fi gateway', () => {
+  const signed = fixture.signed.goodHex;
+  const txid = bitcoin.Transaction.fromHex(signed).getId();
+  const sha256 = Buffer.from(bitcoin.crypto.sha256(Buffer.from(signed, 'hex'))).toString('hex');
+  const receipt = { status: 'accepted', network: 'regtest', txid, sha256 };
+  const gateway = jest.fn();
+  const address = 'https://redwallet.local:8443';
+  const code = 'synthetic-fixture-access-code';
+  const original = NativeModules.ReticulumGateway;
+  beforeEach(() => {
+    NativeModules.ReticulumGateway = { submit: gateway };
+  });
+  afterEach(() => {
+    NativeModules.ReticulumGateway = original;
+  });
+  function gatewayForm(value: string) {
+    const view = render(<Broadcast />);
+    fireEvent.press(view.getByText('Use Reticulum gateway'));
+    fireEvent.changeText(view.getByLabelText('Gateway HTTPS address'), address);
+    fireEvent.changeText(view.getByLabelText('Gateway access code'), code);
+    fireEvent.changeText(view.getByTestId('TxHex'), value);
+    fireEvent.press(view.getByTestId('BroadcastButton'));
+    return view;
+  }
+
+  it('sends the reviewed bytes once, and displays acceptance after a matching receipt', async () => {
+    let finish!: (value: typeof receipt) => void;
+    gateway.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+    const view = gatewayForm(signed);
+    expect(gateway).toHaveBeenCalledWith(address, code, signed, 'regtest');
+    fireEvent.press(view.getByTestId('BroadcastButton'));
+    expect(gateway).toHaveBeenCalledTimes(1);
+    await act(async () => finish(receipt));
+    expect(view.getByText('Gateway reports XBT node acceptance')).toBeTruthy();
+    expect(view.getByText(txid)).toBeTruthy();
+    expect(BlueElectrum.ensureConnected).not.toHaveBeenCalled();
+    expect(majorTomToGroundControl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...receipt, network: 'main' },
+    { ...receipt, txid: '0'.repeat(64) },
+    { ...receipt, sha256: '0'.repeat(64) },
+    { status: 'queued' },
+    { status: 'rejected' },
+  ])('keeps an unverified or rejected receipt out of the success screen %#', async outcome => {
+    gateway.mockResolvedValueOnce(outcome);
+    const view = gatewayForm(signed);
+    await waitFor(() => expect(view.getByText(loc.send.broadcastError)).toBeTruthy());
+    expect(view.queryByText(txid)).toBeNull();
+    expect(mockBroadcastTx).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Standard signature before the gateway receives anything', async () => {
+    const tx = bitcoin.Transaction.fromHex(signed);
+    const sig = tx.ins[0].witness[0];
+    sig[sig.length - 1] = bitcoin.Transaction.SIGHASH_ALL;
+    const view = gatewayForm(tx.toHex());
+    await waitFor(() => expect(view.getByText(loc.send.broadcastError)).toBeTruthy());
+    expect(gateway).not.toHaveBeenCalled();
+    expect(mockBroadcastTx).not.toHaveBeenCalled();
+  });
 });
