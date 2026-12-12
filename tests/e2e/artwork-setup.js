@@ -68,9 +68,9 @@ export async function resetArtworkSimulator(
     }
     return value;
   };
-  const processes = () =>
+  const processes = async () =>
     simulatorServicePids(
-      run('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list'], {
+      await run('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list'], {
         encoding: 'utf8',
         // A five-second simctl transport deadline repeatedly interrupted a
         // replacement-shell query in 42824559949 attempt 2. Allow one query to
@@ -82,7 +82,7 @@ export async function resetArtworkSimulator(
     for (;;) {
       remaining();
       try {
-        const result = processes();
+        const result = await processes();
         if (stage === 'after') lastAfter = result;
         remaining(); // A late subprocess result is not readiness within our deadline.
         return result;
@@ -98,7 +98,7 @@ export async function resetArtworkSimulator(
   };
   before = await observe('before');
   if (!before.springboard) throw new Error('SpringBoard was not running before simulator reset');
-  run('applesimutils', ['--byId', deviceId, '--bundle', 'com.romanmodin.redwallet', '--clearKeychain', ...permissionArgs], {
+  await run('applesimutils', ['--byId', deviceId, '--bundle', 'com.romanmodin.redwallet', '--clearKeychain', ...permissionArgs], {
     encoding: 'utf8',
     timeout: Math.min(60000, remaining()),
   });
@@ -111,10 +111,12 @@ export async function resetArtworkSimulator(
       // Spotlight may stay stopped after the reset. Require a response from
       // the replacement simulator UI before allowing the test to launch.
       try {
-        uiAppearance = run('xcrun', ['simctl', 'ui', deviceId, 'appearance'], {
-          encoding: 'utf8',
-          timeout: Math.min(15000, remaining()),
-        }).trim();
+        uiAppearance = (
+          await run('xcrun', ['simctl', 'ui', deviceId, 'appearance'], {
+            encoding: 'utf8',
+            timeout: Math.min(15000, remaining()),
+          })
+        ).trim();
         if (!['light', 'dark'].includes(uiAppearance)) throw new Error('Unexpected simulator appearance: ' + uiAppearance);
       } catch (error) {
         if (error?.code !== 'ETIMEDOUT') throw error;
@@ -136,11 +138,11 @@ export async function resetArtworkSimulator(
   }
 }
 
-export async function prepareArtworkApp({ device, setup, waitForReady, run }) {
+export async function prepareArtworkApp({ device, setup, waitForReady, run, resetRun = run }) {
   await setup('terminate-before-reset', () => device.terminateApp());
   await setup('uninstall-before-reset', () => device.uninstallApp());
   await setup('install-clean-app', () => device.installApp());
-  const reset = await setup('reset-keychain-and-notifications', () => resetArtworkSimulator(run, device.id), 120000);
+  const reset = await setup('reset-keychain-and-notifications', () => resetArtworkSimulator(resetRun, device.id), 120000);
   await setup('launch-clean-app', () => device.launchApp({ newInstance: false }));
   await setup('initial-wallet-list', waitForReady);
   const appearance = await setup('dark-appearance', () => setSimulatorAppearance(run, device.id, 'dark'));

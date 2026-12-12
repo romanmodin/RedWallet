@@ -93,6 +93,18 @@ it('discards a confirmed enrollment when a newer hardware setting wins during a 
   expect(watch.allowSend()).toBe(true);
 });
 
+it('finishes a proven Unified funding check without searching older history', async () => {
+  const f = fixture();
+  const raw = jest.fn(f.source.raw);
+  const exclusive = jest.fn();
+  const separation = jest.fn(f.source.separation);
+  const proof = await verifyStandardHardwareFunding(f.coins, { ...f.source, raw, separation, exclusive });
+  expect(raw.mock.calls).toEqual([[[f.parent.getId()]], [[f.ancestor.getId()]]]);
+  expect(separation).toHaveBeenCalledTimes(1);
+  expect(exclusive).not.toHaveBeenCalled();
+  expect(proof.replayCheckSkipped).toBeUndefined();
+  expect(proof.exclusiveInput).toBeUndefined();
+});
 it('verifies cryptographic Unified funding rather than a flag alone', async () => {
   const f = fixture();
   await expect(verifyStandardHardwareFunding(f.coins, f.source)).resolves.toHaveProperty('parents');
@@ -223,12 +235,11 @@ it('ignores late proof results after the wallet or signing mode changes', async 
   });
   jest.spyOn(BlueElectrum, 'multiGetHistoryByAddress').mockImplementation(f.source.history as any);
   jest.spyOn(BlueElectrum, 'getReportedBlockTip').mockImplementation(f.source.tip);
-  const pending = f.watch.prepareStandardHardwareSigning(f.coins);
+  const pending = expect(f.watch.prepareStandardHardwareSigning(f.coins)).rejects.toThrow('Signing mode changed');
   f.watch.setHardwareSigningMode('unified');
   resume();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  resume();
-  await expect(pending).rejects.toThrow('Signing mode changed');
+  await pending;
+  expect(BlueElectrum.multiGetTransactionByTxid).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the default host build closed to standard signing', () => {

@@ -92,8 +92,11 @@ async function injectFragment(part: string) {
   // Confirm native text preservation before testing scanner/parser behavior.
   await nativeExpect(element(by.id('scanQrBackdoorInput'))).toHaveText(part);
   await element(by.id('scanQrBackdoorOkButton')).tap();
+  // Popped scanners can remain mounted; run 48922258707 reached the
+  // imported-account screen while this hidden element still existed.
+  // Subsequent assertions verify the destination and imported result.
   await waitFor(element(by.id('scanQrBackdoorInput')))
-    .not.toExist()
+    .not.toBeVisible()
     .withTimeout(10000);
 }
 
@@ -423,8 +426,10 @@ suite('Standard hardware iOS qualification', () => {
         await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
         await tapAfterTransition(() => element(by.id('CreateTransactionButton')).tap());
         await confirmDialog('Disable XBT-only protection for this send?', false);
+        // UIKit can retain a dismissed alert in the hierarchy. Require it to
+        // disappear visually; the no-export/no-broadcast checks below still apply.
         await waitFor(element(by.text('Disable XBT-only protection for this send?')))
-          .not.toExist()
+          .not.toBeVisible()
           .withTimeout(15000);
         await waitForId('CreateTransactionButton');
         await waitForId('SkipReplayCheckOnce');

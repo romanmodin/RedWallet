@@ -1,3 +1,4 @@
+import { fixture as minedFixture } from '../helpers/mined-ancestry-fixture';
 import * as bitcoin from 'bitcoinjs-lib';
 import { ECPairFactory } from 'ecpair';
 import Realm from 'realm';
@@ -470,4 +471,74 @@ describe('public iPhone one-send permission', () => {
     watch.setMasterFingerprint(0);
     expect(watch.canUseStandardSignerOnce()).toBe(false);
   });
+});
+
+it('binds a mixed-input proof before export and checks the SHA reward again before broadcast', async () => {
+  mockInternalKeystone = true;
+  const f = minedFixture();
+  const cold = new XbtSegwitBech32Wallet();
+  cold.setSecret(seed);
+  const wallet = new WatchOnlyWallet();
+  wallet.xbt_network = true;
+  wallet.setSecret('[73c5da0a/84h/0h/0h]' + cold.getXpub()).init();
+  wallet.setUseWithHardwareWalletEnabled(true);
+  wallet.setHardwareSigningMode('standard');
+  const address = wallet._getExternalAddressByIndex(0);
+  const rewards = [f.mined, f.sharedReward];
+  const parents = rewards.map(reward => {
+    const tx = new bitcoin.Transaction();
+    tx.addInput(reward.getHash(), 0);
+    tx.addOutput(bitcoin.address.toOutputScript(address), 70_000n);
+    return tx;
+  });
+  const coins = parents.map(tx => ({ txid: tx.getId(), vout: 0, address, value: 70_000, confirmations: 10 }));
+  const raws = Object.fromEntries([...parents, ...rewards].map(tx => [tx.getId(), tx.toHex()]));
+  mockClient = clientFor(raws, coins.map(c => ({ tx_hash: c.txid, height: 1_000_000 })));
+  expect(await BlueElectrum.ensureConnected()).toBe(true);
+  jest.spyOn(wallet._hdWalletInstance!, 'getTransactions').mockReturnValue(
+    parents.map(tx => ({ txid: tx.getId(), rawHex: tx.toHex(), confirmations: 10 })) as any,
+  );
+
+  const tip = Buffer.alloc(80);
+  tip.writeUInt32LE(2_000_000_000, 68);
+  const tipHash = Buffer.from(bitcoin.crypto.hash256(tip)).reverse().toString('hex');
+  let tipHeight = f.anchor.height + 99;
+  const urls: string[] = [];
+  global.fetch = jest.fn(async (url: string) => {
+    urls.push(url);
+    const path = new URL(url).pathname.replace(/^.*?\/api/, '');
+    const values: Record<string, string> = {
+      '/block-height/961640': checkpoint,
+      '/blocks/tip/height': String(tipHeight),
+      ['/block-height/' + tipHeight]: tipHash,
+      ['/block/' + tipHash + '/header']: tip.toString('hex'),
+      ['/block-height/' + f.anchor.height]: f.anchor.blockHash,
+      ['/block/' + f.anchor.blockHash + '/txid/0']: f.canonical.getId(),
+      ['/block/' + f.anchor.blockHash + '/header']: f.proof.header,
+      ['/block/' + f.anchor.blockHash]: JSON.stringify({ id: f.anchor.blockHash, height: f.anchor.height, tx_count: 2 }),
+      ['/tx/' + f.canonical.getId() + '/hex']: f.canonical.toHex(),
+      ['/tx/' + f.canonical.getId() + '/merkle-proof']: JSON.stringify({ block_height: f.anchor.height, pos: 0, merkle: f.proof.merkle }),
+    };
+    if (!(path in values)) throw new Error('Unexpected synthetic request');
+    return { ok: true, redirected: false, url, headers: { get: (name: string) => name === 'date' ? new Date(2_000_000_000_000).toUTCString() : null }, text: async () => values[path] };
+  }) as any;
+
+  await wallet.prepareStandardHardwareSigning(coins);
+  const recipient = cold._getExternalAddressByIndex(1);
+  const change = wallet._getInternalAddressByIndex(0);
+  expect(() => wallet.createTransaction([coins[1]], [{ address: recipient, value: 40_000 }], 1, change)).toThrow('exclusive input');
+  const { psbt: request } = await wallet.createStandardHardwareSend(coins, [{ address: recipient, value: 100_000 }], 1, change);
+  expect(request.inputCount).toBe(2);
+  const signed = request.clone();
+  signed.signAllInputs(ECPairFactory(ecc).fromWIF(cold._getWifForAddress(address)!));
+  const hex = wallet.combinePsbt(request, signed).toHex();
+  expect(wallet.replayCheckSkippedFor(request)).toBe(false);
+  tipHeight--;
+  await expect(wallet.broadcastTx(hex)).rejects.toThrow();
+  expect(mockClient.blockchainTransaction_broadcast).not.toHaveBeenCalled();
+  tipHeight++;
+  await expect(wallet.broadcastTx(hex)).resolves.toBe(true);
+  expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledWith(hex);
+  expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);
+  for (const coin of coins) expect(urls.join(' ')).not.toContain(coin.txid);
 });

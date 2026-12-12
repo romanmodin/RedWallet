@@ -296,3 +296,57 @@ test('deadline failure includes the actual service observations without acceptin
     expect(receipt.elapsedMs).toBe(120000);
   }
 });
+
+test('asynchronous reset completion is awaited before readiness observations or launch', async () => {
+  const device = makeDevice();
+  let completeReset;
+  let resetStarted;
+  const started = new Promise(resolve => {
+    resetStarted = resolve;
+  });
+  const pending = new Promise(resolve => {
+    completeReset = resolve;
+  });
+  let reads = 0;
+  const resetRun = jest.fn(async command => {
+    if (command === 'applesimutils') {
+      resetStarted();
+      return pending;
+    }
+    return reads++ === 0 ? table() : table(101, 201);
+  });
+  const result = prepareArtworkApp({
+    device,
+    run: () => 'dark',
+    resetRun,
+    waitForReady: jest.fn(),
+    setup: (_name, action) => action(),
+  });
+  await started;
+  expect(reads).toBe(1);
+  expect(device.launchApp).not.toHaveBeenCalled();
+  completeReset('');
+  await result;
+  expect(reads).toBe(2);
+  expect(device.launchApp).toHaveBeenCalledTimes(1);
+});
+
+test('an asynchronous reset timeout is fatal without another reset or launch', async () => {
+  const device = makeDevice();
+  const error = Object.assign(new Error('native timeout'), { code: 'ETIMEDOUT' });
+  const resetRun = jest.fn(async command => {
+    if (command === 'applesimutils') throw error;
+    return table();
+  });
+  await expect(
+    prepareArtworkApp({
+      device,
+      run: () => 'dark',
+      resetRun,
+      waitForReady: jest.fn(),
+      setup: (_name, action) => action(),
+    }),
+  ).rejects.toBe(error);
+  expect(resetRun).toHaveBeenCalledTimes(2);
+  expect(device.launchApp).not.toHaveBeenCalled();
+});

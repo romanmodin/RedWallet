@@ -1,5 +1,5 @@
 import { UnknownBroadcastOutcome } from '../class/btc/broadcast-error';
-import { verifyPublicFundingSeparation } from '../class/xbt/separation-service';
+import { verifyPublicExclusiveSeparation, verifyPublicFundingSeparation } from '../class/xbt/separation-service';
 import {
   assertStandardHardwareReleased,
   assertStandardHardwareSendAvailable,
@@ -1976,10 +1976,12 @@ export async function broadcastStandardHardware(
   await verifyStandardHardwareFunding(
     requestFundingInputs(request),
     {
+      assertCurrent,
       raw: ids => checked(() => multiGetTransactionByTxid(ids, false)),
       history: addresses => checked(() => multiGetHistoryByAddress(addresses)),
       tip: () => checked(() => getReportedBlockTip(true)),
       separation: skipReplayCheck ? undefined : parents => verifyPublicFundingSeparation(parents, assertCurrent),
+      exclusive: skipReplayCheck ? undefined : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
     },
     skipReplayCheck,
   );
