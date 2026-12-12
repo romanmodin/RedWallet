@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Hand your signed transaction to the Bluetooth gateway you select.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to the private XBT test node you select for Lightning.</string>
+	<string>Connect to your selected Lightning node or local Reticulum transaction gateway.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.romanmodin.redwallet.fetchTxsForWallet</string>
