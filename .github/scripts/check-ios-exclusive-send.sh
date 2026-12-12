@@ -10,7 +10,8 @@ id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 node node_modules/react-native/cli.js bundle --platform ios --dev false \
   --config tests/native/exclusive-send/metro.cjs --entry-file tests/native/exclusive-send/iphone.js \
   --sourcemap-output "$temp/probe.map" --bundle-output "$temp/probe.js"
-jq -e '(.sources | any(endswith("exclusive-send/client.js"))) and
+jq -e '(.sources | any(endswith("react-native-get-random-values/index.js"))) and
+  (.sources | any(endswith("exclusive-send/client.js"))) and
   (.sources | any(endswith("exclusive-send/network.js"))) and
   (.sources | all(contains("/node_modules/electrum-client/") | not))' "$temp/probe.map" >/dev/null
 node_modules/hermes-compiler/hermesc/osx-bin/hermesc -O -emit-binary -out "$app/main.jsbundle" "$temp/probe.js"

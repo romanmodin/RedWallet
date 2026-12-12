@@ -1,3 +1,4 @@
+import "react-native-get-random-values";
 import "../../../shim";
 import { AppRegistry, NativeModules } from "react-native";
 import FS from "react-native-fs";
