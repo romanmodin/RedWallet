@@ -89,6 +89,7 @@ RCT_EXPORT_METHOD(submit:(NSString *)address token:(NSString *)token hex:(NSStri
   config.URLCredentialStorage = nil;
   config.HTTPCookieStorage = nil;
   config.URLCache = nil;
+  config.timeoutIntervalForRequest = 85;
   config.timeoutIntervalForResource = 90;
   RWGatewayRequest *reader = [RWGatewayRequest new];
   reader.body = [NSMutableData data];

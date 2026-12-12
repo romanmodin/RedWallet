@@ -131,6 +131,7 @@ async def serve(args):
         await asyncio.sleep(300)
         if service.worker:
             await service.worker
+            await asyncio.sleep(10)  # let the phone read the sealed receipt
     finally:
         if wrote:
             args.invite_file.unlink(missing_ok=True)
