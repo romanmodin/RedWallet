@@ -6,6 +6,7 @@ const tls = require('tls');
 const assert = require('assert').strict;
 const { cleanupTlsFixture } = require('./tls-fixture-cleanup');
 const { prepareTlsApp } = require('./tls-setup');
+const { runNativeCommand } = require('./native-command');
 const { settleIosHostKeyboard } = require('./tls-host-keyboard');
 const { observeNativeSetupStep } = require('./native-setup-step');
 const { execFileSync } = require('child_process');
@@ -95,7 +96,7 @@ describe('native Electrum TLS authentication', () => {
           },
           timeoutMs,
         );
-      const run = (command, args, options) => execFileSync(command, args, options).toString();
+      const run = runNativeCommand;
       const sockets = new Set();
       const server = tls.createServer({ key: fixture('server.key'), cert: fixture(scenario.cert) }, socket => {
         // A deliberate app restart can reset a disposable test connection.

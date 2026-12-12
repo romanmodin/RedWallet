@@ -1,3 +1,4 @@
+import { runNativeCommand } from './native-command';
 import { prepareArtworkApp, setSimulatorAppearance } from './artwork-setup';
 import { observeNativeSetupStep } from './native-setup-step';
 import { execFileSync } from 'node:child_process';
@@ -94,7 +95,13 @@ smoke('Native artwork framing and read-only CoinJoin discovery', () => {
         throw error;
       }
     };
-    const appearance = await prepareArtworkApp({ device, setup, waitForReady: waitForWalletsList, run: execFileSync });
+    const appearance = await prepareArtworkApp({
+      device,
+      setup,
+      waitForReady: waitForWalletsList,
+      run: execFileSync,
+      resetRun: runNativeCommand,
+    });
     fs.writeFileSync(path.join(setupDirectory, 'appearance.json'), JSON.stringify(appearance, null, 2) + '\n');
     await setup('open-settings', () => element(by.id('SettingsButton')).tap());
     await setup('capture-settings-menu', () => capture('00-settings-menu', 'portrait', 'SettingsRoot'));
