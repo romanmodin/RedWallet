@@ -92,8 +92,11 @@ async function injectFragment(part: string) {
   // Confirm native text preservation before testing scanner/parser behavior.
   await nativeExpect(element(by.id('scanQrBackdoorInput'))).toHaveText(part);
   await element(by.id('scanQrBackdoorOkButton')).tap();
+  // Popped scanners can remain mounted; run 48922258707 reached the
+  // imported-account screen while this hidden element still existed.
+  // Subsequent assertions verify the destination and imported result.
   await waitFor(element(by.id('scanQrBackdoorInput')))
-    .not.toExist()
+    .not.toBeVisible()
     .withTimeout(10000);
 }
 

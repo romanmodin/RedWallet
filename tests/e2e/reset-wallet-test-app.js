@@ -25,14 +25,18 @@ export async function resetWalletTestApp(device, options = {}, run = runNativeCo
   // Unlike another AppleSimulatorUtils permission pass, this does not request a
   // second SpringBoard restart. A failed privacy command must stop the test.
   if (permissions.camera) {
+    console.info('[wallet-test-reset] camera permission started');
     await run(
       'xcrun',
       ['simctl', 'privacy', device.id, permissions.camera === 'YES' ? 'grant' : 'revoke', 'camera', 'com.romanmodin.redwallet'],
       {
         encoding: 'utf8',
-        timeout: 15000,
+        // TCC can still be starting after the replacement shell responds.
+        // One bounded command, no retry or second reset.
+        timeout: 60000,
       },
     );
+    console.info('[wallet-test-reset] camera permission completed');
   }
   console.info('[wallet-test-reset] post-reset launch started');
   await device.launchApp({ ...launchOptions, newInstance: false });
