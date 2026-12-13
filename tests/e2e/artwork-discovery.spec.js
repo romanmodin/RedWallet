@@ -73,14 +73,10 @@ smoke('Native artwork framing and read-only CoinJoin discovery', () => {
   it('centers artwork on an empty wallet and completes a real pool search without joining', async () => {
     const setupDirectory = path.resolve('artifacts/appearance-discovery');
     fs.mkdirSync(setupDirectory, { recursive: true });
+    const trace = entry => fs.appendFileSync(path.join(setupDirectory, 'setup-trace.jsonl'), JSON.stringify(entry) + '\n');
     const setup = async (name, action, timeoutMs = 60000) => {
       try {
-        return await observeNativeSetupStep(
-          name,
-          action,
-          entry => fs.appendFileSync(path.join(setupDirectory, 'setup-trace.jsonl'), JSON.stringify(entry) + '\n'),
-          timeoutMs,
-        );
+        return await observeNativeSetupStep(name, action, trace, timeoutMs);
       } catch (error) {
         // Independent of a potentially stalled Detox command queue. Failure to
         // capture must never replace or suppress the original setup failure.
@@ -101,6 +97,7 @@ smoke('Native artwork framing and read-only CoinJoin discovery', () => {
       waitForReady: waitForWalletsList,
       run: execFileSync,
       resetRun: runNativeCommand,
+      trace,
     });
     fs.writeFileSync(path.join(setupDirectory, 'appearance.json'), JSON.stringify(appearance, null, 2) + '\n');
     await setup('open-settings', () => element(by.id('SettingsButton')).tap());

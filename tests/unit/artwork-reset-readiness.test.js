@@ -62,8 +62,8 @@ test('artwork setup combines both resets once and observes new services before o
   expect(device.launchApp).toHaveBeenCalledTimes(1);
   expect(device.launchApp).toHaveBeenCalledWith({ newInstance: false });
   expect(ready).toHaveBeenCalledTimes(2);
-  expect(stages).toContainEqual(['reset-keychain-and-notifications', 120000]);
-  expect(stages).toContainEqual(['launch-clean-app', 60000]);
+  expect(stages).toContainEqual(['reset-keychain-and-notifications', 185000]);
+  expect(stages).toContainEqual(['launch-clean-app', 150000]);
 });
 
 test('failed combined reset stops before launch, appearance and wallet readiness', async () => {
