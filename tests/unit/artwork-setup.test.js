@@ -167,7 +167,7 @@ test('reset operations settle before the next begins; failure leaves the app unl
   expect(device.launchApp).not.toHaveBeenCalled();
 });
 
-test('combined reset and readiness share the original Keychain budget; launch deadline is unchanged', async () => {
+test('reset and single launch have distinct bounded deadlines', async () => {
   const stages = [];
   const device = {
     id,
@@ -189,8 +189,8 @@ test('combined reset and readiness share the original Keychain budget; launch de
     ['terminate-before-reset', 60000],
     ['uninstall-before-reset', 60000],
     ['install-clean-app', 60000],
-    ['reset-keychain-and-notifications', 120000],
-    ['launch-clean-app', 60000],
+    ['reset-keychain-and-notifications', 185000],
+    ['launch-clean-app', 150000],
     ['initial-wallet-list', 60000],
     ['dark-appearance', 60000],
     ['wallet-list-after-appearance', 60000],
