@@ -186,7 +186,17 @@ extension RegtestNode {
         try await requireSpliceReady(review.point)
         let current = try SpliceEstimate.decode(await rpc { LndmobileEstimateSplice(review.request, $0) },
             sats: review.estimate.sats, feeRate: review.estimate.feeRate, removing: review.direction == "out")
-        guard current == review.estimate else { throw SpliceFailure.changed }
+        guard current == review.estimate else {
+            #if targetEnvironment(simulator)
+            if !mainnet {
+                let reviewed = review.estimate
+                print("Regtest splice \(review.direction) estimate changed (reviewed -> fresh): " +
+                      "fee \(reviewed.fee) -> \(current.fee), capacity \(reviewed.capacity) -> \(current.capacity), " +
+                      "local \(reviewed.local) -> \(current.local), lockDepth \(reviewed.lockDepth) -> \(current.lockDepth)")
+            }
+            #endif
+            throw SpliceFailure.changed
+        }
         splicingPoints.insert(review.point)
         // One submission only. An error/timeout does not establish that LND stopped.
         // LND owns persistence/recovery of the splice across disconnects/restarts.
