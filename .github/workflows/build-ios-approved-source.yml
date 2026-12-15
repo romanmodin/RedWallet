@@ -24,19 +24,19 @@ permissions:
   contents: read
   actions: read
 env:
-  SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' || '01c3bd736122e37efca31e0fe54bfa179757f719' }}
-  PUBLIC_SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' || '01c3bd736122e37efca31e0fe54bfa179757f719' }}
-  PRODUCTION_TREE_SHA256: ${{ inputs.keystone_scope == 'internal-testing' && 'ecb22e3c03e362b80a50534652860733fb6d348a649a729e515396f986ebfd6c' || '96e577dc23f7a88ed2c9470ab1df616dcfde6ef3322f2b1d16a6bb23b4215213' }}
-  CI_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294959' || '46844692075' }}
-  IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294948' || '46844800267' }}
-  FUNDED_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49179133694' || '46844809557' }}
-  LND_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49183409209' || '46844691937' }}
+  SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' || '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' }}
+  PUBLIC_SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' || '7b6618a2d3606bc6030c7cdaa8e335d2bb716ccf' }}
+  PRODUCTION_TREE_SHA256: ${{ inputs.keystone_scope == 'internal-testing' && 'ecb22e3c03e362b80a50534652860733fb6d348a649a729e515396f986ebfd6c' || 'ecb22e3c03e362b80a50534652860733fb6d348a649a729e515396f986ebfd6c' }}
+  CI_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294959' || '49149294959' }}
+  IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294948' || '49149294948' }}
+  FUNDED_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49179133694' || '49179133694' }}
+  LND_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49183409209' || '49183409209' }}
   VERIFY_LND_MAINNET_IPA: '1'
   EXPECTED_KEYSTONE_SCOPE: ${{ inputs.keystone_scope }}
   REQUIRE_XBT_TOR_SMOKE: '1'
   REQUIRE_XBT_TOR_FEE_UNIT: '1'
   REQUIRE_STANDARD_HARDWARE_IOS: '1'
-  HARDWARE_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294971' || '46844804832' }}
+  HARDWARE_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '49149294971' || '49469225376' }}
   FASTLANE_OPT_OUT_USAGE: '1'
   FASTLANE_SKIP_UPDATE_CHECK: '1'
   FASTLANE_HIDE_CHANGELOG: '1'
