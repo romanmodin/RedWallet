@@ -25,6 +25,7 @@ jest.mock('react-native-default-preference', () => ({
 }));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
+  STANDARD_HARDWARE_RELEASE_ENABLED: true,
   assertStandardHardwareReleased: jest.fn(),
 }));
 const real =

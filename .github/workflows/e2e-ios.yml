@@ -332,7 +332,7 @@ jobs:
           exit "$WALLET_TEST_RESULT"
 
       - name: Verify native SHA-256 reconnect and broadcast outcome
-        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && startsWith(github.ref_name, 'release/ios-combined-lightning-sha256-') }}
+        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && (github.event.pull_request.number == 367 || startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-sha256-')) }}
         timeout-minutes: 12
         env:
           REDWALLET_SHA256_NATIVE: '1'
@@ -340,7 +340,7 @@ jobs:
           npm run e2e:test:ios-release -- tests/e2e/sha256-broadcaster.spec.js --runTestsByPath --record-logs failing --take-screenshots failing --headless --retries 0 --reuse --artifacts-location ./artifacts/sha256-detox
 
       - name: Verify automatic NonKYC pricing on iPhone
-        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && startsWith(github.ref_name, 'release/ios-combined-lightning-sha256-') }}
+        if: ${{ !cancelled() && steps.pristine_simulator.outcome == 'success' && (github.event.pull_request.number == 367 || startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-sha256-')) }}
         timeout-minutes: 8
         env:
           REDWALLET_NONKYC_NATIVE: '1'

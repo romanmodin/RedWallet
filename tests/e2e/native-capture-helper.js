@@ -5,12 +5,20 @@ import { createHash } from 'node:crypto';
 // This is driver setup, not proof of rotation: native bounds still must pass.
 export function attachSimulatorForRotation(run, deviceId) {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(deviceId)) throw new Error('Invalid simulator UUID');
-  const inventory = JSON.parse(
+  const listDevices = timeout =>
     run('xcrun', ['simctl', 'list', 'devices', '-j'], {
       encoding: 'utf8',
-      timeout: 15000,
-    }),
-  );
+      timeout,
+    });
+  let inventoryJson;
+  try {
+    inventoryJson = listDevices(15000);
+  } catch (error) {
+    // CoreSimulator can stall after a relaunch. Only the read-only inventory is safe to repeat.
+    if (error.code !== 'ETIMEDOUT') throw error;
+    inventoryJson = listDevices(30000);
+  }
+  const inventory = JSON.parse(inventoryJson);
   const booted = Object.values(inventory.devices)
     .flat()
     .filter(candidate => candidate.state === 'Booted');
@@ -90,5 +98,9 @@ export function nativeDashboardPlacement(headerAttributes, toolbarButtonAttribut
   };
   const header = frame(headerAttributes);
   const toolbarButton = frame(toolbarButtonAttributes);
-  return { header, toolbarButton, clearsToolbar: header.y >= toolbarButton.y + toolbarButton.height - 1 };
+  return {
+    header,
+    toolbarButton,
+    clearsToolbar: header.y >= toolbarButton.y + toolbarButton.height - 1,
+  };
 }

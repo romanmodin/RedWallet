@@ -511,10 +511,18 @@ const WalletTransactions: React.FC<WalletTransactionsProps> = ({ route }: { rout
       });
     }
 
-    if (wallet.type === WatchOnlyWallet.type && wallet.isHd() && !wallet.useWithHardwareWalletEnabled()) {
+    if (
+      wallet.type === WatchOnlyWallet.type &&
+      wallet.isHd() &&
+      !wallet.useWithHardwareWalletEnabled() &&
+      !wallet.canUseStandardSignerOnce() &&
+      !wallet.isStandardHardwareSigningUnavailable()
+    ) {
       return Alert.alert(
         loc.wallets.details_title,
-        'Your signing device must support XBT Native SegWit PSBTs with Unified Sighash 0x21. Enable external signing only if your device has compatible XBT firmware. Ordinary BTC signatures will be rejected.',
+        wallet.getHardwareSigningMode() === 'standard'
+          ? 'Enable standard Native SegWit signing with your Keystone? XBT-only protection is on by default for each send.'
+          : 'Your signing device must support XBT Unified Sighash 0x21. Enable external signing only if your device has compatible XBT firmware. Ordinary BTC signatures will be rejected.',
         [
           {
             text: loc._.ok,

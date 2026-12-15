@@ -145,6 +145,41 @@ test.each([
   expect(run).toHaveBeenCalledTimes(1);
 });
 
+const timeoutError = Object.assign(new Error('simctl inventory timed out'), {
+  code: 'ETIMEDOUT',
+});
+const timeOut = () => {
+  throw timeoutError;
+};
+
+test('one inventory timeout recovers and opens the selected simulator once', () => {
+  const run = jest
+    .fn()
+    .mockImplementationOnce(timeOut)
+    .mockReturnValueOnce(simulatorInventory([{ udid: selectedSimulator, state: 'Booted' }]));
+  expect(attachSimulatorForRotation(run, selectedSimulator).requestedDeviceId).toBe(selectedSimulator);
+  expect(run.mock.calls.map(([command, , options]) => [command, options.timeout])).toEqual([
+    ['xcrun', 15000],
+    ['xcrun', 30000],
+    ['open', 15000],
+  ]);
+});
+
+test('persistent inventory timeouts stop before opening the simulator', () => {
+  const run = jest.fn(timeOut);
+  expect(() => attachSimulatorForRotation(run, selectedSimulator)).toThrow(timeoutError);
+  expect(run.mock.calls.map(([command]) => command)).toEqual(['xcrun', 'xcrun']);
+});
+
+test('a different booted simulator after a timeout is still rejected', () => {
+  const run = jest
+    .fn()
+    .mockImplementationOnce(timeOut)
+    .mockReturnValueOnce(simulatorInventory([{ udid: parkedSimulator, state: 'Booted' }]));
+  expect(() => attachSimulatorForRotation(run, selectedSimulator)).toThrow('exact selected simulator');
+  expect(run.mock.calls.map(([command]) => command)).toEqual(['xcrun', 'xcrun']);
+});
+
 test('invalid UUID and inventory/launch errors fail closed without retries', () => {
   const run = jest.fn();
   expect(() => attachSimulatorForRotation(run, 'bad')).toThrow('UUID');
@@ -169,7 +204,10 @@ test.each([
   [106, true],
   [122, true],
 ])('portrait dashboard at screen y=%s clears the actual toolbar: %s', (y, clear) => {
-  const header = { frame: { x: 0, y, width: 402, height: 260 }, elementBounds: { x: 0, y: 0, width: 402, height: 260 } };
+  const header = {
+    frame: { x: 0, y, width: 402, height: 260 },
+    elementBounds: { x: 0, y: 0, width: 402, height: 260 },
+  };
   const toolbar = { frame: { x: 286, y: 62, width: 44, height: 44 } };
   expect(nativeDashboardPlacement(header, toolbar).clearsToolbar).toBe(clear);
 });

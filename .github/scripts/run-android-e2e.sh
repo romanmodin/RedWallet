@@ -10,8 +10,7 @@ collect_diagnostics() {
   local result=$?
   trap - EXIT
   if command -v adb >/dev/null 2>&1; then
-    timeout --signal=TERM --kill-after=5s 10s adb devices -l > "$artifacts_dir/emulator-devices.log" 2>&1 || true
-    timeout --signal=TERM --kill-after=5s 15s adb logcat -d -t 500 > "$artifacts_dir/emulator-final-logcat.log" 2>&1 || true
+    timeout --signal=TERM --kill-after=5s 140s bash .github/scripts/collect-android-diagnostics.sh "$artifacts_dir" || true
   fi
   exit "$result"
 }
