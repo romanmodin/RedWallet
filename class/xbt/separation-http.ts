@@ -1,4 +1,5 @@
 import { validateSeparationRequest } from './separation-http-policy';
+import { SeparationEvidenceError } from './separation-error';
 
 export type SeparationHTTPResponse = { body: string; serverTime: number };
 
@@ -14,8 +15,12 @@ export async function getSeparationHTTPResponse(url: string, limit: number, sign
       Pragma: 'no-cache',
     },
     signal,
+  }).catch(() => {
+    throw new SeparationEvidenceError(signal.aborted ? 'DEADLINE' : 'TRANSPORT');
   });
-  if (!response.ok || response.redirected || (response.url && response.url !== url)) throw new Error('Invalid separation evidence response');
+  if (response.status === 429 || (response.status >= 500 && response.status <= 599)) throw new SeparationEvidenceError('TRANSPORT');
+  if (!response.ok || response.redirected || (response.url && response.url !== url))
+    throw new Error('Invalid separation evidence response');
   const length = response.headers.get('content-length');
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) throw new Error('Separation evidence response too large');
   const date = response.headers.get('date');
