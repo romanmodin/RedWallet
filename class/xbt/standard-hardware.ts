@@ -42,11 +42,19 @@ export type FundingSource = {
   /** Proves one reward-descended path cannot exist on the SHA-256 chain. Must throw on any doubt. */
   exclusive?: (selected: { txid: string; vout: number }, path: string[], height: number) => Promise<void>;
 };
+export type ExclusiveAncestry = {
+  point: { txid: string; vout: number };
+  height: number;
+  path: string[];
+};
+
 export type FundingProof = {
   checkedAt: number;
   replayCheckSkipped?: true;
   /** One selected input proven XBT-exclusive. With SIGHASH_ALL on every signature this protects the whole transaction. */
   exclusiveInput?: { txid: string; vout: number };
+  /** In-memory transaction ancestry only; never a cached SHA-256 authorization. */
+  exclusiveAncestry?: ExclusiveAncestry;
   parents: Record<string, string>;
 };
 export function assertStandardHardwareReleased(): void {
@@ -70,7 +78,7 @@ const EXCLUSIVE_SEARCH_MS = 120_000;
  * transaction: each signature then commits to every outpoint, so the exclusive input cannot be dropped.
  * Failures on other inputs are irrelevant to soundness and are not reported. Inconclusive means no proof.
  */
-async function findExclusiveInput(inputs: FundingInput[], source: FundingSource): Promise<{ txid: string; vout: number } | undefined> {
+async function findExclusiveInput(inputs: FundingInput[], source: FundingSource): Promise<ExclusiveAncestry | undefined> {
   const exclusive = source.exclusive;
   if (!exclusive) return undefined;
   const deadline = performance.now() + EXCLUSIVE_SEARCH_MS;
@@ -85,7 +93,7 @@ async function findExclusiveInput(inputs: FundingInput[], source: FundingSource)
         try {
           await exclusive(point, candidate.path, candidate.height);
           check();
-          return point;
+          return { point, height: candidate.height, path: candidate.path };
         } catch {
           check();
           // This path is shared or unproven; another ancestor or input may still be exclusive.
@@ -100,11 +108,33 @@ async function findExclusiveInput(inputs: FundingInput[], source: FundingSource)
   return undefined;
 }
 
+/** Reuse only the previously discovered hash-linked path. Each attempt verifies
+ * the full live SHA-256 reward and closing anchor; no prior authorization is reused.
+ */
+async function reverifyExclusiveInput(inputs: FundingInput[], source: FundingSource, ancestry: ExclusiveAncestry): Promise<ExclusiveAncestry> {
+  const exclusive = source.exclusive;
+  if (!exclusive || !inputs.some(input => input.txid === ancestry.point.txid && input.vout === ancestry.point.vout)) {
+    throw new Error('Protection unverified: the proven exclusive input is missing. Review the selected coins again.');
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    source.assertCurrent?.();
+    try {
+      await exclusive(ancestry.point, ancestry.path, ancestry.height);
+      source.assertCurrent?.();
+      return ancestry;
+    } catch {
+      source.assertCurrent?.();
+    }
+  }
+  throw new Error('Protection unverified: could not recheck the XBT-exclusive funding against both SHA-256 sources. Retry Send now.');
+}
+
 /** Verify the selected funding and its replay protection again before broadcast. */
 export async function verifyStandardHardwareFunding(
   inputs: FundingInput[],
   source: FundingSource,
   skipReplayCheck = false,
+  knownExclusive?: ExclusiveAncestry,
 ): Promise<FundingProof> {
   if (!inputs.length || inputs.length > MAX_INPUTS) throw new Error('Compatibility mode supports 1–64 selected inputs');
   const outpoints = new Set<string>();
@@ -229,8 +259,11 @@ export async function verifyStandardHardwareFunding(
       }
     }
   };
-  let exclusiveInput: FundingProof['exclusiveInput'];
+  let exclusiveAncestry: ExclusiveAncestry | undefined;
   if (skipReplayCheck) {
+    await verifyConfirmations();
+  } else if (knownExclusive) {
+    exclusiveAncestry = await reverifyExclusiveInput(inputs, source, knownExclusive);
     await verifyConfirmations();
   } else {
     try {
@@ -240,8 +273,8 @@ export async function verifyStandardHardwareFunding(
       await source.separation([...roots.values()]);
     } catch (fundingError) {
       source.assertCurrent?.();
-      exclusiveInput = await findExclusiveInput(inputs, source);
-      if (!exclusiveInput) throw fundingError;
+      exclusiveAncestry = await findExclusiveInput(inputs, source);
+      if (!exclusiveAncestry) throw fundingError;
       // The alternative proof binds the selected outpoint directly. Confirm every
       // selected output, without inheriting unrelated ancestors of the failed proof.
       confirmations.clear();
@@ -253,7 +286,7 @@ export async function verifyStandardHardwareFunding(
   return {
     checkedAt: Date.now(),
     ...(skipReplayCheck ? { replayCheckSkipped: true as const } : {}),
-    ...(exclusiveInput ? { exclusiveInput } : {}),
+    ...(exclusiveAncestry ? { exclusiveInput: exclusiveAncestry.point, exclusiveAncestry } : {}),
     parents: Object.fromEntries(ids.map(id => [id, raws.get(id)!])),
   };
 }
