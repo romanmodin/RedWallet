@@ -522,14 +522,16 @@ export class WatchOnlyWallet extends LegacyWallet {
       const once = pending.mode === 'standard-once';
       try {
         const request = bitcoin.Psbt.fromBase64(pending.encoded);
-        this.requireStandardProof(request, false, once);
+        const proof = this.requireStandardProof(request, false, once);
         const tx = assertStandardHardwareResult(hex, request);
         const assertCurrent = () => {
           if (pendingSigningRequests.get(this) !== pending || pending.approvedHex !== hex)
             throw new Error('Signing request changed during protection verification');
           this.assertStandardSendAllowed(once);
         };
-        const result = await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined);
+        const result = proof.exclusiveAncestry
+          ? await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined, proof.exclusiveAncestry)
+          : await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined);
         if (result !== tx.getId()) throw new Error('Unexpected XBT broadcast response');
         if (pendingSigningRequests.get(this) === pending) delete pending.approvedHex;
         return true;
