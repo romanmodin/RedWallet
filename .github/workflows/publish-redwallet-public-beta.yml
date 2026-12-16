@@ -4,6 +4,7 @@ name: Release verified RedWallet build to public TestFlight
     paths:
       - ".github/scripts/publish-redwallet-public-beta.mjs"
       - ".github/scripts/test-publish-redwallet-public-beta.mjs"
+      - ".github/scripts/verify-uploaded-public-beta.py"
       - ".github/workflows/publish-redwallet-public-beta.yml"
   workflow_dispatch:
 permissions:
@@ -26,7 +27,7 @@ jobs:
           node-version: 24
       - run: |
           node --test .github/scripts/test-publish-redwallet-public-beta.mjs
-          python3 -m py_compile .github/scripts/verify-uploaded-beta.py
+          python3 -m py_compile .github/scripts/verify-uploaded-public-beta.py
   publish:
     needs: verify
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
@@ -34,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      UPLOAD_RUN_ID: "43244391819"
+      UPLOAD_RUN_ID: "49741256585"
       UPLOAD_RECEIPT_PATH: ${{ github.workspace }}/upload-receipt/ios-ipa-verification.json
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -48,12 +49,12 @@ jobs:
         with:
           name: ios-ipa-verification
           path: upload-receipt
-          run-id: "43244391819"
+          run-id: "49741256585"
           github-token: ${{ github.token }}
       - name: Verify existing uploaded package and completed native gates
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I .github/scripts/verify-uploaded-beta.py
+        run: python3 -I .github/scripts/verify-uploaded-public-beta.py
       - name: Publish only the verified build to the existing public group
         env:
           APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
