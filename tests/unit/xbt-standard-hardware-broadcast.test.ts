@@ -537,6 +537,9 @@ it('binds a mixed-input proof before export and checks the SHA reward again befo
   await expect(wallet.broadcastTx(hex)).rejects.toThrow();
   expect(mockClient.blockchainTransaction_broadcast).not.toHaveBeenCalled();
   tipHeight++;
+  // The reviewed XBT-exclusive ancestry survives a transient provider failure,
+  // but broadcast still requires a new complete two-source proof.
+  (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('temporary HTTPS failure'));
   await expect(wallet.broadcastTx(hex)).resolves.toBe(true);
   expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledWith(hex);
   expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);

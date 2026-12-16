@@ -87,6 +87,33 @@ test('missing ancestry and a reorg before broadcast both revoke the proof', asyn
   await expect(verifyStandardHardwareFunding(inputs, w.source({ exclusive }, [w.f.mined.getId()]))).rejects.toThrow();
 });
 
+test('rechecks the same proven ancestry at broadcast and retries a transient proof failure without rediscovering the tree', async () => {
+  const w = world();
+  const inputs = [w.exclusiveInput, w.sharedInput];
+  const exclusive = jest.fn(w.exclusiveFor(() => w.f.canonical));
+  const initial = await verifyStandardHardwareFunding(inputs, w.source({ exclusive }));
+  expect(initial.exclusiveAncestry).toBeDefined();
+  const raw = jest.fn(w.source().raw);
+  exclusive.mockClear();
+  exclusive.mockRejectedValueOnce(new Error('temporary HTTPS failure'));
+  const rechecked = await verifyStandardHardwareFunding(inputs, w.source({ raw, exclusive }), false, initial.exclusiveAncestry);
+  expect(rechecked.exclusiveInput).toEqual(initial.exclusiveInput);
+  expect(exclusive).toHaveBeenCalledTimes(2);
+  expect(exclusive.mock.calls[0]).toEqual(exclusive.mock.calls[1]);
+  expect(raw).toHaveBeenCalledTimes(1);
+  expect(raw).toHaveBeenCalledWith(inputs.map(input => input.txid));
+});
+
+test('a known ancestry cannot authorize a changed input or an unverified current SHA-256 reward', async () => {
+  const w = world();
+  const initial = await verifyStandardHardwareFunding([w.exclusiveInput, w.sharedInput], w.source({ exclusive: w.exclusiveFor(() => w.f.canonical) }));
+  const exclusive = jest.fn(w.exclusiveFor(() => w.f.mined));
+  await expect(verifyStandardHardwareFunding([w.sharedInput], w.source({ exclusive }), false, initial.exclusiveAncestry)).rejects.toThrow('proven exclusive input is missing');
+  expect(exclusive).not.toHaveBeenCalled();
+  await expect(verifyStandardHardwareFunding([w.exclusiveInput, w.sharedInput], w.source({ exclusive }), false, initial.exclusiveAncestry)).rejects.toThrow('could not recheck');
+  expect(exclusive).toHaveBeenCalledTimes(2);
+});
+
 test('the one-send override neither consults nor reuses an exclusive proof', async () => {
   const w = world();
   const exclusive = jest.fn(w.exclusiveFor(() => w.f.canonical));
