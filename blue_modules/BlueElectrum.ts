@@ -1989,8 +1989,7 @@ export async function broadcastStandardHardware(
     knownExclusive,
   );
   assertCurrent();
-  if (!skipReplayCheck) return client.blockchainTransaction_broadcast(hex);
-
+  // Both protected and one-send paths use the same bounded, single submission.
   let returnedId: string;
   try {
     returnedId = await boundedRequest<string>(client.blockchainTransaction_broadcast(hex), 20000);

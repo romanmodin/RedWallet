@@ -7,7 +7,15 @@ import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { signUnifiedP2wpkhInput, finalizeUnifiedP2wpkhInput } from '../../class/xbt/unified-psbt';
 import { verifyStandardHardwareFunding, assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
-jest.mock('../../class/xbt/separation-service', () => ({ verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()) }));
+import { SeparationEvidenceError } from '../../class/xbt/separation-error';
+import { verifyPublicExclusiveSeparation } from '../../class/xbt/separation-service';
+import { reward } from '../helpers/mined-ancestry-fixture';
+jest.mock('../../class/xbt/separation-service', () => ({
+  verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()),
+  verifyPublicExclusiveSeparation: jest.fn(async () => {
+    throw new Error('Unexpected exclusive proof request');
+  }),
+}));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
   STANDARD_HARDWARE_RELEASE_ENABLED: true,
@@ -422,16 +430,18 @@ it('checks only selected inputs when constructing a standard request', async () 
   expect(request.psbt.data.inputs[0].sighashType).toBe(1);
 });
 
-function automaticSendFixture(unsupported: boolean[]) {
+function automaticSendFixture(unsupported: boolean[], mined: boolean[] = []) {
   const coins = unsupported.map((_, index) => fixture(31 + index));
   const { watch, targets, change } = coins[0];
   watch.setHardwareSigningMode('standard');
+  const rewards = coins.map((_, i) => (mined[i] ? reward(20 + i) : undefined));
   const parents = coins.map((f, i) => {
     const parent = f.parent.clone();
     if (unsupported[i]) parent.setWitness(0, []);
+    if (rewards[i]) parent.ins[0].hash = rewards[i]!.getHash();
     return parent;
   });
-  const pool = coins.flatMap(f => f.coins);
+  const pool = coins.flatMap((f, i) => f.coins.map(coin => ({ ...coin, txid: parents[i].getId() })));
   watch._hdWalletInstance!._utxo = pool;
   jest.spyOn(watch._hdWalletInstance!, 'getTransactions').mockReturnValue(
     parents.map(p => ({
@@ -440,7 +450,12 @@ function automaticSendFixture(unsupported: boolean[]) {
       confirmations: 10,
     })) as any,
   );
-  const raws = Object.assign({}, ...coins.map(f => f.raws), Object.fromEntries(parents.map(p => [p.getId(), p.toHex()])));
+  const raws = Object.assign(
+    {},
+    ...coins.map(f => f.raws),
+    Object.fromEntries(parents.map(p => [p.getId(), p.toHex()])),
+    Object.fromEntries(rewards.flatMap(r => (r ? [[r.getId(), r.toHex()]] : []))),
+  );
   const raw = jest
     .spyOn(BlueElectrum, 'multiGetTransactionByTxid')
     .mockImplementation((async (ids: string[]) => Object.fromEntries(ids.map(id => [id, raws[id]]))) as any);
@@ -475,6 +490,50 @@ it('automatically selects the verified alternate and reviews its exact fee befor
   expect(fee).toBe(exactFee);
   expect(f.retry.reviewFee).toHaveBeenCalledWith(exactFee);
   expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+});
+
+it.each(['NEGATIVE_PROOF', 'INVALID_PROOF'] as const)('reselects a fully verified alternate for a candidate-local %s', async reason => {
+  const f = automaticSendFixture([true, false, false], [true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive.mockClear().mockRejectedValueOnce(new SeparationEvidenceError(reason));
+  const { psbt, fee } = await f.send();
+  expect(exclusive).toHaveBeenCalledTimes(1);
+  expect(psbt.txInputs[0].hash).toEqual(f.parents[1].getHash());
+  expect(f.retry.reviewFee).toHaveBeenCalledWith(fee);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+});
+
+it('preserves a negative proof reason for explicit selection and never exports that coin', async () => {
+  const f = automaticSendFixture([true, false], [true]);
+  jest.mocked(verifyPublicExclusiveSeparation).mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'));
+  await expect(f.watch.createStandardHardwareSend([f.pool[0]], f.targets, 1, f.change, undefined, f.retry)).rejects.toMatchObject({
+    reason: 'NEGATIVE_PROOF',
+  });
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[1].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
+});
+
+it('preserves the second negative proof and does not select a third coin', async () => {
+  const f = automaticSendFixture([true, true, false], [true, true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive
+    .mockClear()
+    .mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'))
+    .mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'));
+  await expect(f.send()).rejects.toThrow('NEGATIVE_PROOF');
+  expect(exclusive).toHaveBeenCalledTimes(2);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
+});
+
+it('does not change coin selection when the explorer tip is stale', async () => {
+  const f = automaticSendFixture([true, false], [true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive.mockClear().mockRejectedValueOnce(new SeparationEvidenceError('STALE'));
+  await expect(f.send()).rejects.toMatchObject({ reason: 'STALE' });
+  expect(exclusive).toHaveBeenCalledTimes(1);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[1].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
 });
 
 it('uses the explicit Coin Control pool once and preserves Send Max', async () => {

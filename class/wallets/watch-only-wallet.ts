@@ -1,5 +1,6 @@
 import { verifyPublicExclusiveSeparation, verifyPublicFundingSeparation } from '../xbt/separation-service';
 import * as BlueElectrum from '../../blue_modules/BlueElectrum';
+import { UnknownBroadcastOutcome } from '../btc/broadcast-error';
 import {
   assertStandardHardwareReleased,
   STANDARD_HARDWARE_ONE_SEND_ENABLED,
@@ -108,7 +109,8 @@ export class WatchOnlyWallet extends LegacyWallet {
   }
 
   async enableProtectedHardwareSigning(expectedMode: 'unified' | 'standard', save: () => Promise<void>) {
-    if (this.type !== WatchOnlyWallet.type || !this.isXbtSigningCompatible()) throw new Error('An XBT-compatible hardware account is required');
+    if (this.type !== WatchOnlyWallet.type || !this.isXbtSigningCompatible())
+      throw new Error('An XBT-compatible hardware account is required');
     if (expectedMode !== this.getProtectedHardwareSigningMode()) throw new Error('Signing mode changed; review again');
     const previous = {
       xbt_hardware_signing_mode: this.xbt_hardware_signing_mode,
@@ -174,7 +176,9 @@ export class WatchOnlyWallet extends LegacyWallet {
           return BlueElectrum.getReportedBlockTip(true);
         },
         separation: skipReplayCheck ? undefined : parents => verifyPublicFundingSeparation(parents, assertCurrent),
-        exclusive: skipReplayCheck ? undefined : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
+        exclusive: skipReplayCheck
+          ? undefined
+          : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
       },
       skipReplayCheck,
     );
@@ -210,7 +214,7 @@ export class WatchOnlyWallet extends LegacyWallet {
     standardFunding.delete(this);
   }
 
-  private requireStandardProof(request: bitcoin.Psbt, requireFresh = true, once = false) {
+  private requireStandardProof(request: bitcoin.Psbt, requireFresh = true, once = false, bind = false) {
     this.assertStandardSendAllowed(once);
     const proof = standardFunding.get(this);
     if (
@@ -230,6 +234,12 @@ export class WatchOnlyWallet extends LegacyWallet {
       if (!output || output.value !== BigInt(input.value) || bitcoin.address.fromOutputScript(output.script) !== input.address)
         throw new Error('Protection proof does not match selected coin');
     });
+    const digest = Buffer.from(bitcoin.crypto.hash256(request.data.globalMap.unsignedTx.toBuffer())).toString('hex');
+    if (proof.unsignedTransactionDigest !== digest) {
+      if (!bind || proof.unsignedTransactionDigest !== undefined)
+        throw new Error('Protection proof does not match the reviewed unsigned transaction');
+      proof.unsignedTransactionDigest = digest;
+    }
     return proof;
   }
 
@@ -530,11 +540,26 @@ export class WatchOnlyWallet extends LegacyWallet {
           this.assertStandardSendAllowed(once);
         };
         const result = proof.exclusiveAncestry
-          ? await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined, proof.exclusiveAncestry)
+          ? await BlueElectrum.broadcastStandardHardware(
+              hex,
+              request,
+              assertCurrent,
+              once,
+              once ? this : undefined,
+              proof.exclusiveAncestry,
+            )
           : await BlueElectrum.broadcastStandardHardware(hex, request, assertCurrent, once, once ? this : undefined);
         if (result !== tx.getId()) throw new Error('Unexpected XBT broadcast response');
         if (pendingSigningRequests.get(this) === pending) delete pending.approvedHex;
         return true;
+      } catch (error) {
+        if (error instanceof UnknownBroadcastOutcome && pendingSigningRequests.get(this) === pending) {
+          // A submitted request may be on-chain even though its socket failed.
+          // Discard the exact approval; never submit or re-combine it again.
+          pendingSigningRequests.delete(this);
+          standardFunding.delete(this);
+        }
+        throw error;
       } finally {
         standardBroadcastsInFlight.delete(this);
         if (once && pendingSigningRequests.get(this) === pending) this.cancelStandardSignerOnce();
@@ -566,7 +591,7 @@ export class WatchOnlyWallet extends LegacyWallet {
       this.getMasterFingerprint(),
     );
     if (this.getHardwareSigningMode() === 'standard') {
-      const proof = this.requireStandardProof(result.psbt);
+      const proof = this.requireStandardProof(result.psbt, true, false, true);
       result.psbt.txInputs.forEach((input, index) => {
         // Unsigned request only: never relabel a signature.
         result.psbt.data.inputs[index].sighashType = bitcoin.Transaction.SIGHASH_ALL;
@@ -634,7 +659,9 @@ export class WatchOnlyWallet extends LegacyWallet {
         throw new Error('Protection unverified: funding verification reached the time limit before another coin selection could be tried.');
       const alternatives = pool.filter(coin => !error.matches(coin) && !this.getUTXOMetadata(coin.txid, coin.vout).frozen);
       if (!alternatives.length)
-        throw new Error('Protection unverified: no other unfrozen coins were available to try after the funding signature check failed.');
+        throw new Error(
+          `Protection unverified: no other unfrozen coins were available to try after the funding signature check failed. ${error.message}`,
+        );
 
       // One alternative only. Rebuild outputs and fee and verify every input before exporting.
       result = build(alternatives);
@@ -646,7 +673,7 @@ export class WatchOnlyWallet extends LegacyWallet {
         verified = await this.verifySigningInputs(requestFundingInputs(result.psbt), generation, assertRetryActive);
       } catch (retryError) {
         if (retryError instanceof UnsupportedFundingSignatures)
-          throw new Error('Protection unverified: both coin selections contained unsupported funding signatures.');
+          throw new Error(`Protection unverified: both coin selections contained unsupported funding signatures. ${retryError.message}`);
         throw retryError;
       }
       assertRetryActive();
@@ -656,7 +683,7 @@ export class WatchOnlyWallet extends LegacyWallet {
     if (selected == null && result.inputs.some(coin => this.getUTXOMetadata(coin.txid, coin.vout).frozen))
       throw new Error('A selected coin was frozen; review the payment again');
     standardFunding.set(this, verified);
-    const proof = this.requireStandardProof(result.psbt, true, once);
+    const proof = this.requireStandardProof(result.psbt, true, once, true);
     result.psbt.txInputs.forEach((input, index) => {
       result.psbt.data.inputs[index].sighashType = bitcoin.Transaction.SIGHASH_ALL;
       result.psbt.updateInput(index, {

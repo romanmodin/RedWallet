@@ -1,0 +1,32 @@
+// Safe, stable diagnostics: never attach a URL, txid, raw transaction or provider response.
+export type SeparationReason =
+  | 'TRANSPORT'
+  | 'DEADLINE'
+  | 'DISAGREEMENT'
+  | 'INVALID_PROOF'
+  | 'NEGATIVE_PROOF'
+  | 'STALE'
+  | 'NO_ANCESTRY'
+  | 'EVIDENCE_UNAVAILABLE';
+
+const messages: Record<SeparationReason, string> = {
+  TRANSPORT: 'an explorer connection is temporarily unavailable',
+  DEADLINE: 'the evidence request was canceled or the search exceeded its time limit',
+  DISAGREEMENT: 'the two SHA-256 chain sources disagree',
+  INVALID_PROOF: 'coin separation evidence is invalid',
+  NEGATIVE_PROOF: 'the SHA-256 chain does not establish exclusive funding',
+  STALE: 'SHA-256 chain tip freshness could not be established',
+  NO_ANCESTRY: 'no eligible mining ancestry was found',
+  EVIDENCE_UNAVAILABLE: 'the required funding ancestry or evidence is unavailable',
+};
+
+export class SeparationEvidenceError extends Error {
+  constructor(readonly reason: SeparationReason) {
+    super(`Coin separation could not be verified [${reason}]: ${messages[reason]}. Standard signing is blocked.`);
+    this.name = 'SeparationEvidenceError';
+  }
+}
+
+export function isRetryableSeparationError(error: unknown): boolean {
+  return error instanceof SeparationEvidenceError && ['TRANSPORT', 'DEADLINE', 'DISAGREEMENT'].includes(error.reason);
+}

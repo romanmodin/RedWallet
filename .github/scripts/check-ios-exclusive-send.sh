@@ -32,4 +32,4 @@ done
 test -s "$report"
 jq --arg source "$(git rev-parse HEAD)" --arg runtime "$runtime" '. + {sourceCommit:$source, runtime:$runtime, transport:"offline fixture"}' "$report" > ios-exclusive-send.json
 cat ios-exclusive-send.json
-jq -e '.inputCount == 2 and .replayCheckSkipped == false and .reducedBurialBlocked == true and .submitted == 1 and .exactBytes == true and .rewardRechecked == true and (.txid|test("^[0-9a-f]{64}$"))' ios-exclusive-send.json >/dev/null
+jq -e '.inputCount == 2 and .replayCheckSkipped == false and .reducedBurialBlocked == true and .submitted == 1 and .exactBytes == true and .rewardRechecked == true and .transientFailureRecovered == true and (.txid|test("^[0-9a-f]{64}$"))' ios-exclusive-send.json >/dev/null

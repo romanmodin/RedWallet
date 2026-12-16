@@ -110,7 +110,13 @@ async function ready(publicAccount?: PublicAccount) {
     else if (url.endsWith('/block-height/1000000')) value = blockHash;
     else if (url.endsWith('/block/' + blockHash)) value = JSON.stringify({ id: blockHash, height: 1000000, tx_count: 2 });
     else throw new Error('Unexpected proof request');
-    return { ok: true, redirected: false, url, headers: { get: (name: string) => name.toLowerCase() === 'date' ? new Date(2_000_000_000_000).toUTCString() : null }, text: async () => value } as any;
+    return {
+      ok: true,
+      redirected: false,
+      url,
+      headers: { get: (name: string) => (name.toLowerCase() === 'date' ? new Date(2_000_000_000_000).toUTCString() : null) },
+      text: async () => value,
+    } as any;
   };
   global.fetch = publicAccount
     ? jest.fn(async () => {
@@ -193,7 +199,7 @@ it('blocks a provider outage after the signature has already been accepted', asy
   global.fetch = jest.fn(async () => {
     throw new Error('proof offline');
   });
-  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('proof offline');
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('TRANSPORT');
   expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
 });
 
@@ -238,7 +244,9 @@ it('refuses altered bytes before collecting fresh evidence or submitting them', 
 it('treats an unexpected transaction ID as a failed submission', async () => {
   const f = await ready();
   f.client.blockchainTransaction_broadcast.mockResolvedValue('ab'.repeat(32));
-  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('Unexpected XBT broadcast response');
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('submission status is unknown');
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('verified signing request');
+  expect(f.client.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);
 });
 
 it.each([0, -1, 1000004, NaN])('rejects invalid or insufficient fresh tip %s despite a prior mature tip', async height => {
@@ -271,8 +279,8 @@ it('prevents concurrent taps from submitting the same approved transaction twice
 
 it('permits an explicit retry after a failed submission and rechecks evidence again', async () => {
   const f = await ready();
-  f.client.blockchainTransaction_broadcast.mockRejectedValueOnce(new Error('submission unavailable'));
-  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('submission unavailable');
+  f.client.blockchainTransaction_broadcast.mockRejectedValueOnce({ code: -26, message: 'rejected' });
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('server rejected');
   const reads = (global.fetch as jest.Mock).mock.calls.length;
   await expect(f.watch.broadcastTx(f.hex)).resolves.toBe(true);
   expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(reads);
@@ -385,7 +393,13 @@ it.each([
   (global.fetch as jest.Mock).mockImplementation(async (url: string, options: any) => {
     if (!url.endsWith('/blocks/tip/height')) return f.response(url, options);
     const value = String(url.startsWith('https://mempool.space') ? anchor : evidence);
-    return { ok: true, redirected: false, url, headers: { get: (name: string) => name.toLowerCase() === 'date' ? new Date(2_000_000_000_000).toUTCString() : null }, text: async () => value } as any;
+    return {
+      ok: true,
+      redirected: false,
+      url,
+      headers: { get: (name: string) => (name.toLowerCase() === 'date' ? new Date(2_000_000_000_000).toUTCString() : null) },
+      text: async () => value,
+    } as any;
   });
   await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow();
   expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
@@ -493,11 +507,14 @@ it('binds a mixed-input proof before export and checks the SHA reward again befo
   });
   const coins = parents.map(tx => ({ txid: tx.getId(), vout: 0, address, value: 70_000, confirmations: 10 }));
   const raws = Object.fromEntries([...parents, ...rewards].map(tx => [tx.getId(), tx.toHex()]));
-  mockClient = clientFor(raws, coins.map(c => ({ tx_hash: c.txid, height: 1_000_000 })));
-  expect(await BlueElectrum.ensureConnected()).toBe(true);
-  jest.spyOn(wallet._hdWalletInstance!, 'getTransactions').mockReturnValue(
-    parents.map(tx => ({ txid: tx.getId(), rawHex: tx.toHex(), confirmations: 10 })) as any,
+  mockClient = clientFor(
+    raws,
+    coins.map(c => ({ tx_hash: c.txid, height: 1_000_000 })),
   );
+  expect(await BlueElectrum.ensureConnected()).toBe(true);
+  jest
+    .spyOn(wallet._hdWalletInstance!, 'getTransactions')
+    .mockReturnValue(parents.map(tx => ({ txid: tx.getId(), rawHex: tx.toHex(), confirmations: 10 })) as any);
 
   const tip = Buffer.alloc(80);
   tip.writeUInt32LE(2_000_000_000, 68);
@@ -520,7 +537,13 @@ it('binds a mixed-input proof before export and checks the SHA reward again befo
       ['/tx/' + f.canonical.getId() + '/merkle-proof']: JSON.stringify({ block_height: f.anchor.height, pos: 0, merkle: f.proof.merkle }),
     };
     if (!(path in values)) throw new Error('Unexpected synthetic request');
-    return { ok: true, redirected: false, url, headers: { get: (name: string) => name === 'date' ? new Date(2_000_000_000_000).toUTCString() : null }, text: async () => values[path] };
+    return {
+      ok: true,
+      redirected: false,
+      url,
+      headers: { get: (name: string) => (name === 'date' ? new Date(2_000_000_000_000).toUTCString() : null) },
+      text: async () => values[path],
+    };
   }) as any;
 
   await wallet.prepareStandardHardwareSigning(coins);
@@ -544,4 +567,19 @@ it('binds a mixed-input proof before export and checks the SHA reward again befo
   expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledWith(hex);
   expect(mockClient.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);
   for (const coin of coins) expect(urls.join(' ')).not.toContain(coin.txid);
+});
+
+it('does not allow a second protected submission after a socket drops following submit', async () => {
+  const f = await ready();
+  f.client.blockchainTransaction_broadcast.mockRejectedValueOnce(new Error('socket dropped'));
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('submission status is unknown');
+  await expect(f.watch.broadcastTx(f.hex)).rejects.toThrow('verified signing request');
+  expect(f.client.blockchainTransaction_broadcast).toHaveBeenCalledTimes(1);
+});
+
+it('cannot reuse a funding proof for a different unsigned transaction after export', async () => {
+  const f = await ready();
+  const differentTargets = f.targets.map(target => ({ ...target, value: target.value! - 1000 }));
+  expect(() => f.watch.createTransaction(f.coins, differentTargets, 2, f.change)).toThrow('reviewed unsigned transaction');
+  expect(f.client.blockchainTransaction_broadcast).not.toHaveBeenCalled();
 });

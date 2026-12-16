@@ -197,11 +197,13 @@ jobs:
           if-no-files-found: error
 
       - name: Verify protected mixed-input Send on an offline iPhone
-        if: github.head_ref == 'fix/keystone-exclusive-internal'
-        run: bash .github/scripts/check-ios-exclusive-send.sh
+        if: ${{ env.REDWALLET_SIGNING_SCOPE == 'internal-testing' && ((github.head_ref || github.ref_name) == 'fix/keystone-exclusive-internal' || startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-exclusive-')) }}
+        run: |
+          bash .github/scripts/check-ios-exclusive-send.sh
+          test -s ios-exclusive-send.json
 
       - name: Upload protected mixed-input receipt
-        if: always() && github.head_ref == 'fix/keystone-exclusive-internal'
+        if: ${{ always() && env.REDWALLET_SIGNING_SCOPE == 'internal-testing' && ((github.head_ref || github.ref_name) == 'fix/keystone-exclusive-internal' || startsWith(github.head_ref || github.ref_name, 'release/ios-combined-lightning-exclusive-')) }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: keystone-protected-mixed-input-receipt
