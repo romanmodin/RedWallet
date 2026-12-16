@@ -4,7 +4,7 @@ import { assertSignedBtcTransaction } from '../btc/psbt';
 import { assertSignedUnifiedTransactionMatchesPsbt } from './unified-psbt';
 import { parseVerifiedParentTransaction } from './verified-transaction';
 import { discoverMinedAncestry } from './mined-ancestry-discovery';
-import { SeparationEvidenceError, isRetryableSeparationError } from './separation-error';
+import { SeparationEvidenceError, isRetryableSeparationError, type SeparationReason } from './separation-error';
 
 import { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED } from './standard-hardware-platform';
 export { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED };
@@ -22,7 +22,7 @@ export type FundingInput = {
 export class UnsupportedFundingSignatures extends Error {
   #txid: string;
   #vout: number;
-  reason?: 'NO_ANCESTRY' | 'EVIDENCE_UNAVAILABLE';
+  reason?: SeparationReason;
 
   constructor(coin: FundingInput) {
     super('Protection unverified: unsupported funding signatures');
@@ -30,9 +30,12 @@ export class UnsupportedFundingSignatures extends Error {
     this.#vout = coin.vout;
   }
 
-  markExclusiveSearchFailure(reason: 'NO_ANCESTRY' | 'EVIDENCE_UNAVAILABLE'): this {
-    this.reason = reason;
-    this.message = `Protection unverified [${reason}]: unsupported funding signatures; ${reason === 'NO_ANCESTRY' ? 'no eligible mining ancestry found' : 'required mining ancestry unavailable'}.`;
+  markExclusiveSearchFailure(error: SeparationEvidenceError): this {
+    this.reason = error.reason;
+    this.message =
+      error.reason === 'NO_ANCESTRY' || error.reason === 'EVIDENCE_UNAVAILABLE'
+        ? `Protection unverified [${error.reason}]: unsupported funding signatures; ${error.reason === 'NO_ANCESTRY' ? 'no eligible mining ancestry found' : 'required mining ancestry unavailable'}.`
+        : error.message;
     return this;
   }
 
@@ -320,8 +323,11 @@ export async function verifyStandardHardwareFunding(
       const result = await findExclusiveInput(inputs, source);
       if ('error' in result) {
         if (fundingError instanceof UnsupportedFundingSignatures && source.exclusive) {
-          if (result.error.reason === 'NO_ANCESTRY' || result.error.reason === 'EVIDENCE_UNAVAILABLE')
-            throw fundingError.markExclusiveSearchFailure(result.error.reason);
+          // These candidate-local failures allow one fresh, independently verified
+          // automatic selection. Global transport, deadline, disagreement and stale
+          // evidence still fail closed without selecting a different coin.
+          if (['NO_ANCESTRY', 'EVIDENCE_UNAVAILABLE', 'NEGATIVE_PROOF', 'INVALID_PROOF'].includes(result.error.reason))
+            throw fundingError.markExclusiveSearchFailure(result.error);
           throw result.error;
         }
         // The primary path may have reached a real confirmation, transport or
