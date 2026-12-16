@@ -4,15 +4,15 @@ import { makeToken } from "./inspect-ios-store.mjs";
 
 export const RELEASE = Object.freeze({
   app: "6817118871", bundle: "com.romanmodin.redwallet",
-  version: "8.0.1", build: "1794496288",
-  appleBuild: "2e4727ea-7a72-4041-985e-7a614f18c54b",
+  version: "8.0.1", build: "1797401815",
+  appleBuild: "507b5132-5221-47c6-9d4b-d2268f8de12f",
   group: "463ff340-3283-4f17-949d-39c7aa929da2",
   groupName: "RedWallet Early Testers",
   publicLink: "https://testflight.apple.com/join/UuExh5RP",
-  source: "66c7fd5e462b03a56e89d0186deb8d89f739b02c",
-  orchestration: "cf9ad7142ba1234aa513c35eadc730289008ecc4",
-  uploadRun: "43244391819",
-  ipa: "b7c021039d500545cb7e42f44aca8f9fe0eec5ff7ccff2826193c4140740569e"
+  source: "377caa45040efe5373dae395d2d5f11018525c82",
+  orchestration: "1f61dd5949fe32f67052320a894092bb123e0ee9",
+  uploadRun: "49741256585",
+  ipa: "5ed3e9756a5c2c10e09c588433cc6a1a9a82aacc51568f0fc4a2c6115d84a1f6"
 });
 const buildPath = "/v1/builds/" + RELEASE.appleBuild;
 const appGroupsPath = "/v1/apps/" + RELEASE.app + "/betaGroups";
@@ -51,7 +51,7 @@ export function verifyReceipt(receipt, uploadRun) {
   const expected = {
     publicSourceCommit: RELEASE.source, sourceCommit: RELEASE.source,
     orchestrationCommit: RELEASE.orchestration, ipaSha256: RELEASE.ipa,
-    lightningNetwork: "mainnet", signatureVerification: "passed",
+    lightningNetwork: "mainnet", keystoneScope: "standard", signatureVerification: "passed",
     sourceMappingVerification: "passed"
   };
   assert(Object.entries(expected).every(([k, v]) => receipt[k] === v), "Wrong uploaded package receipt");
@@ -69,7 +69,7 @@ function snapshot(response) {
   assert(build.attributes.processingState === "VALID" && build.attributes.expired === false,
     "Build is not valid for testing");
   assert(build.attributes.usesNonExemptEncryption === false, "Existing export compliance requires attention");
-  assert(build.attributes.buildAudienceType !== "INTERNAL_ONLY", "Build is internal only");
+  assert(build.attributes.buildAudienceType === "APP_STORE_ELIGIBLE", "Build is internal only");
   const version = included.find(x => x.type === "preReleaseVersions");
   assert(version?.id === build.relationships?.preReleaseVersion?.data?.id &&
     version.attributes?.version === RELEASE.version && version.attributes?.platform === "IOS", "Wrong marketing version");
@@ -126,7 +126,8 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       "Wrong Apple build app membership");
     report.appScopedMembershipVerified = true;
     let state = await info();
-    assert(state.internalBuildState === "IN_BETA_TESTING", "Internal testing prerequisite not met");
+    // A standard package assigned only to the existing external group may be ready for internal testing without any internal assignment.
+    assert(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.internalBuildState), "Internal testing prerequisite not met");
     assert(!["REJECTED", "EXPIRED", "BETA_REJECTED", "FAILED"].includes(state.betaReviewState) &&
       ["READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.externalBuildState),
       "External testing requires manual investigation");
