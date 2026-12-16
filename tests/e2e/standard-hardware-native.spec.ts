@@ -44,6 +44,11 @@ const suite = enabled ? describe : describe.skip;
 const standardScope = process.env.REDWALLET_SIGNING_SCOPE === 'standard';
 const artifacts = path.resolve('artifacts/standard-hardware-native');
 const step = (label: string) => console.info('[standard-native] ' + label);
+// Keep the expected diagnostics independent of the production error class.
+const invalidProofMessage =
+  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked.';
+const deadlineMessage =
+  'Coin separation could not be verified [DEADLINE]: the evidence request was canceled or the search exceeded its time limit. Standard signing is blocked.';
 const hostField = (value = XBT_ELECTRUM_PRESETS[0].host) =>
   element(by.type('RCTUITextField').and((by as typeof by & { value(text: string): ReturnType<typeof by.id> }).value(value)));
 async function visible(id: string, scroll: string) {
@@ -423,7 +428,7 @@ suite('Standard hardware iOS qualification', () => {
         step('blocking PSBT without conflicting spend proof');
         await startFixtureSend();
         await prepare();
-        await waitForText('Coin separation could not be verified. Standard signing is blocked.', 60000);
+        await waitForText(invalidProofMessage, 60000);
         assert.equal(await dismissAlertByText('OK', 15000, false), true);
         await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
         assert.deepEqual(fixture.transport.broadcasts, []);
@@ -470,21 +475,10 @@ suite('Standard hardware iOS qualification', () => {
           const beforeFault = fixture.faultResponses[mode];
           const started = Date.now();
           await prepare();
-          // The JS 8s abort starts before native admission. Either deadline may
-          // win; both must block. Redirect/size faults must report failure.
-          const messages = ['Separation evidence request failed'];
-          if (mode === 'slow') messages.push('Separation evidence request canceled');
-          await eventually(async () => {
-            for (const message of messages) {
-              try {
-                await nativeExpect(element(by.text(message))).toBeVisible();
-                return true;
-              } catch {
-                /* Observe the other exact failure message on the next check. */
-              }
-            }
-            return false;
-          }, 30000);
+          // The native 8s deadline and the JS abort both map to DEADLINE.
+          // Redirect and size violations map to INVALID_PROOF. Assert the
+          // exact new reason-specific fail-closed message, not any alert.
+          await waitForText(mode === 'slow' ? deadlineMessage : invalidProofMessage, 60000);
           assert.equal(await dismissAlertByText('OK', 15000, false), true);
           assert(fixture.explorerRequests.length > before, mode + ' reached the TLS fixture');
           assert(fixture.faultResponses[mode] > beforeFault, mode + ' emitted its own TLS fault response');
@@ -557,7 +551,7 @@ suite('Standard hardware iOS qualification', () => {
         assert.notEqual(await fixture.core.rpc('getbestblockhash'), priorTip);
         await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
         await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
-        await waitForText('Coin separation could not be verified. Standard signing is blocked.', 60000);
+        await waitForText(invalidProofMessage, 60000);
         assert.equal(await dismissAlertByText('OK', 15000, false), true);
         assert.deepEqual(fixture.transport.broadcasts, []);
         assert.equal(await text('SignedTransactionHex'), hex);
