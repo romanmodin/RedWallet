@@ -659,7 +659,9 @@ export class WatchOnlyWallet extends LegacyWallet {
         throw new Error('Protection unverified: funding verification reached the time limit before another coin selection could be tried.');
       const alternatives = pool.filter(coin => !error.matches(coin) && !this.getUTXOMetadata(coin.txid, coin.vout).frozen);
       if (!alternatives.length)
-        throw new Error('Protection unverified: no other unfrozen coins were available to try after the funding signature check failed.');
+        throw new Error(
+          `Protection unverified: no other unfrozen coins were available to try after the funding signature check failed. ${error.message}`,
+        );
 
       // One alternative only. Rebuild outputs and fee and verify every input before exporting.
       result = build(alternatives);
@@ -671,7 +673,7 @@ export class WatchOnlyWallet extends LegacyWallet {
         verified = await this.verifySigningInputs(requestFundingInputs(result.psbt), generation, assertRetryActive);
       } catch (retryError) {
         if (retryError instanceof UnsupportedFundingSignatures)
-          throw new Error('Protection unverified: both coin selections contained unsupported funding signatures.');
+          throw new Error(`Protection unverified: both coin selections contained unsupported funding signatures. ${retryError.message}`);
         throw retryError;
       }
       assertRetryActive();
