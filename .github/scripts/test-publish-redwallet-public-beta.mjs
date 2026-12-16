@@ -7,7 +7,7 @@ function fixture(options = {}) {
   const writes = [], checkpoints = [];
   const receipt = {
     publicSourceCommit: R.source, sourceCommit: R.source, orchestrationCommit: R.orchestration,
-    ipaSha256: R.ipa, lightningNetwork: "mainnet", signatureVerification: "passed", sourceMappingVerification: "passed",
+    ipaSha256: R.ipa, lightningNetwork: "mainnet", keystoneScope: "standard", signatureVerification: "passed", sourceMappingVerification: "passed",
     bundles: [R.bundle, R.bundle + ".Stickers"].map(bundleId => ({
       bundleId, version: R.version, build: R.build, architectures: ["arm64"]
     }))
@@ -22,7 +22,7 @@ function fixture(options = {}) {
         buildBetaDetail: { data: { id: "detail-1" } }, betaAppReviewSubmission: { data: state.review ? { id: "review-1" } : null } } },
     included: [
       { id: "version-1", type: "preReleaseVersions", attributes: { version: R.version, platform: "IOS" } },
-      { id: "detail-1", type: "buildBetaDetails", attributes: { internalBuildState: "IN_BETA_TESTING",
+      { id: "detail-1", type: "buildBetaDetails", attributes: { internalBuildState: state.internal || "IN_BETA_TESTING",
         externalBuildState: state.external, autoNotifyEnabled: state.auto } },
       ...(state.review ? [{ id: "review-1", type: "betaAppReviewSubmissions", attributes: { betaReviewState: state.review } }] : []),
       ...(state.assigned ? [{ ...group, type: "betaGroups" }] : [])
@@ -85,7 +85,7 @@ test("approved ready build starts external testing once", async () => {
   assert.equal(f.writes.length, 1);
   await f.run(); assert.equal(f.writes.length, 1);
 });
-for (const key of ["sourceCommit", "ipaSha256", "orchestrationCommit"]) {
+for (const key of ["sourceCommit", "ipaSha256", "orchestrationCommit", "keystoneScope"]) {
   test("wrong receipt " + key + " makes no API calls", async () => {
     const f = fixture(); f.receipt[key] = "different";
     let calls = 0;
@@ -107,6 +107,8 @@ for (const [name, mutate] of [
   ["link", f => { f.group.attributes.publicLink = "https://testflight.apple.com/join/other"; }],
   ["expired", f => { f.state.buildAttributes = { expired: true }; }],
   ["internal only", f => { f.state.buildAttributes = { buildAudienceType: "INTERNAL_ONLY" }; }],
+  ["unknown audience", f => { f.state.buildAttributes = { buildAudienceType: undefined }; }],
+  ["not ready for testing", f => { f.state.internal = "PROCESSING"; }],
   ["encryption", f => { f.state.buildAttributes = { usesNonExemptEncryption: true }; }],
   ["rejected", f => { f.state.external = "BETA_REJECTED"; f.state.review = "REJECTED"; }]
 ]) {
@@ -164,4 +166,13 @@ test("transport rejects unscoped and different-build membership queries", async 
     await assert.rejects(api("GET", "/v1/builds", query), /Unexpected Apple/);
   }
   assert.equal(calls, 0);
+});
+
+
+test("standard build ready for internal testing can target only the existing external group", async () => {
+  const f = fixture({ internal: "READY_FOR_BETA_TESTING" });
+  const result = await f.run();
+  assert.equal(result.groupAssigned, true);
+  assert.equal(result.status, "APPLE_BETA_REVIEW_PENDING");
+  assert.deepEqual(f.writes[0].payload, { data: [{ type: "betaGroups", id: R.group }] });
 });
