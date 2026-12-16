@@ -4,10 +4,11 @@
  * Does NOT qualify camera optics, physical Keystone or independent explorers.
  */
 import assert from 'assert';
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
+import { promisify } from 'util';
 import * as bitcoin from 'bitcoinjs-lib';
 import { CryptoPSBT } from '@keystonehq/bc-ur-registry';
 import BIP32Factory from 'bip32';
@@ -55,12 +56,19 @@ async function text(id: string): Promise<string> {
   for (const key of ['text', 'value', 'label']) if (typeof a[key] === 'string') return a[key] as string;
   throw new Error('Missing native text ' + id);
 }
+const runSimctl = promisify(execFile);
+
 async function copyUnsignedRequest() {
   await visible('CopyUnsignedPsbtButton', 'PsbtWithHardwareScrollView');
+  // A previous send may have left a valid but stale PSBT on the simulator clipboard.
+  execFileSync('xcrun', ['simctl', 'pbcopy', device.id], { input: 'waiting for this signing request', timeout: 5000 });
   await element(by.id('CopyUnsignedPsbtButton')).tap();
-  const encoded = execFileSync('xcrun', ['simctl', 'pbpaste', device.id], {
-    encoding: 'utf8',
-  }).trim();
+  let encoded = '';
+  await eventually(async () => {
+    const { stdout } = await runSimctl('xcrun', ['simctl', 'pbpaste', device.id], { encoding: 'utf8', timeout: 3000 });
+    encoded = stdout.trim();
+    return Buffer.from(encoded, 'base64').subarray(0, 5).equals(Buffer.from('70736274ff', 'hex'));
+  }, 10000);
   return bitcoin.Psbt.fromBase64(encoded);
 }
 
@@ -92,8 +100,11 @@ async function injectFragment(part: string) {
   // Confirm native text preservation before testing scanner/parser behavior.
   await nativeExpect(element(by.id('scanQrBackdoorInput'))).toHaveText(part);
   await element(by.id('scanQrBackdoorOkButton')).tap();
+  // Popped scanners can remain mounted; run 48922258707 reached the
+  // imported-account screen while this hidden element still existed.
+  // Subsequent assertions verify the destination and imported result.
   await waitFor(element(by.id('scanQrBackdoorInput')))
-    .not.toExist()
+    .not.toBeVisible()
     .withTimeout(10000);
 }
 
@@ -423,10 +434,11 @@ suite('Standard hardware iOS qualification', () => {
         await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
         await tapAfterTransition(() => element(by.id('CreateTransactionButton')).tap());
         await confirmDialog('Disable XBT-only protection for this send?', false);
-        await waitFor(element(by.text('Disable XBT-only protection for this send?')))
-          .not.toExist()
-          .withTimeout(15000);
+        // The next tap must reach Send and open the protected confirmation.
+        // Cancel that prompt too, before explicitly opting in again below.
         await waitForId('CreateTransactionButton');
+        await tapAfterTransition(() => element(by.id('CreateTransactionButton')).tap());
+        await confirmDialog('Confirm XBT payment', false);
         await waitForId('SkipReplayCheckOnce');
         await nativeExpect(element(by.id('StandardHardwareSigningNotice'))).not.toExist();
         await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
@@ -581,6 +593,9 @@ suite('Standard hardware iOS qualification', () => {
               testSha256: createHash('sha256').update(readFileSync(__filename)).digest('hex'),
               cleanupComplete: fixture.cleanupComplete,
               ...observed,
+              nativeTlsConnections: fixture.transport.tlsConnections,
+              nativeCheckpointRequests: fixture.transport.checkpointRequests,
+              nativeElectrumMethods: fixture.transport.counts,
               ...outcome,
               limitations:
                 'Simulator-only build overlay. Public test seed held by host signer, not app. Explorer HTTPS routes share one Core node. Scanner text injection, not camera. No physical Keystone or real funds.',

@@ -2,7 +2,7 @@ name: Standard hardware iOS simulator qualification
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/ios-combined-lightning-keystone-once-dec07]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ env:
 
 jobs:
   build:
-    if: github.head_ref == 'feat/xbt-standard-hardware-20261114' || github.ref == 'refs/heads/feat/xbt-standard-hardware-20261114' || github.head_ref == 'feat/xbt-hardware-change-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-change-20261116' || github.head_ref == 'feat/xbt-hardware-https-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-https-20261116' || github.head_ref == 'fix/hardware-qr-session-20261116' || github.ref == 'refs/heads/fix/hardware-qr-session-20261116' || github.head_ref == 'feat/hardware-signing-check-20261116' || github.ref == 'refs/heads/feat/hardware-signing-check-20261116' || startsWith(github.head_ref, 'release/ios-combined-lightning-') || startsWith(github.ref, 'refs/heads/release/ios-combined-lightning-')
+    if: github.head_ref == 'fix/keystone-exclusive-internal' || github.head_ref == 'feat/xbt-standard-hardware-20261114' || github.ref == 'refs/heads/feat/xbt-standard-hardware-20261114' || github.head_ref == 'feat/xbt-hardware-change-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-change-20261116' || github.head_ref == 'feat/xbt-hardware-https-20261116' || github.ref == 'refs/heads/feat/xbt-hardware-https-20261116' || github.head_ref == 'fix/hardware-qr-session-20261116' || github.ref == 'refs/heads/fix/hardware-qr-session-20261116' || github.head_ref == 'feat/hardware-signing-check-20261116' || github.ref == 'refs/heads/feat/hardware-signing-check-20261116' || startsWith(github.head_ref, 'release/ios-combined-lightning-') || startsWith(github.ref, 'refs/heads/release/ios-combined-lightning-')
     timeout-minutes: 90
     runs-on: macos-26
     env:
@@ -195,6 +195,19 @@ jobs:
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
+
+      - name: Verify protected mixed-input Send on an offline iPhone
+        if: github.head_ref == 'fix/keystone-exclusive-internal'
+        run: bash .github/scripts/check-ios-exclusive-send.sh
+
+      - name: Upload protected mixed-input receipt
+        if: always() && github.head_ref == 'fix/keystone-exclusive-internal'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: keystone-protected-mixed-input-receipt
+          path: ios-exclusive-send.json
+          if-no-files-found: error
+          retention-days: 7
 
   test:
     name: Watch-only signing on iOS simulator

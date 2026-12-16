@@ -1,11 +1,12 @@
 import { UnknownBroadcastOutcome } from '../class/btc/broadcast-error';
-import { verifyPublicFundingSeparation } from '../class/xbt/separation-service';
+import { verifyPublicExclusiveSeparation, verifyPublicFundingSeparation } from '../class/xbt/separation-service';
 import {
   assertStandardHardwareReleased,
   assertStandardHardwareSendAvailable,
   assertStandardHardwareResult,
   requestFundingInputs,
   verifyStandardHardwareFunding,
+  type ExclusiveAncestry,
 } from '../class/xbt/standard-hardware';
 import { Psbt } from 'bitcoinjs-lib';
 import { validateBackupServers, serverKey } from '../class/xbt/server-backups';
@@ -1945,6 +1946,7 @@ export async function broadcastStandardHardware(
   assertStillAuthorized: () => void,
   skipReplayCheck = false,
   wallet?: WatchOnlyWallet,
+  knownExclusive?: ExclusiveAncestry,
 ): Promise<string> {
   const client = mainClient;
   const generation = disconnectGeneration;
@@ -1976,12 +1978,15 @@ export async function broadcastStandardHardware(
   await verifyStandardHardwareFunding(
     requestFundingInputs(request),
     {
+      assertCurrent,
       raw: ids => checked(() => multiGetTransactionByTxid(ids, false)),
       history: addresses => checked(() => multiGetHistoryByAddress(addresses)),
       tip: () => checked(() => getReportedBlockTip(true)),
       separation: skipReplayCheck ? undefined : parents => verifyPublicFundingSeparation(parents, assertCurrent),
+      exclusive: skipReplayCheck ? undefined : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
     },
     skipReplayCheck,
+    knownExclusive,
   );
   assertCurrent();
   if (!skipReplayCheck) return client.blockchainTransaction_broadcast(hex);
