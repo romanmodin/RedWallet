@@ -119,6 +119,13 @@
     "bip47_explanation": "Payment codes are a universal address that avoids disclosing your wallet addresses. Not all services will support them."
   },
   "send": {
+    "keystone_once_option": "Disable XBT-only replay protection for this transaction",
+    "keystone_once_confirm": "Disable XBT-only protection for this send?",
+    "keystone_once_risk": "Confirm the recipient expects XBT. If these coins also exist on the SHA-256 chain, someone could replay this payment there. Your next send will use protection again.",
+    "standard_enroll_title": "Enable protected Standard signing?",
+    "standard_enroll_body": "Confirm the recipient expects XBT. RedWallet will check coin separation before preparing a standard signature for your hardware wallet.",
+    "unified_enroll_title": "Use XBT Unified signing?",
+    "unified_enroll_body": "Enable protected signing for this wallet and confirm the recipient expects XBT. Your device must support Unified Sighash (0x21).",
     "provided_address_is_invoice": "This address appears to be for a Lightning invoice. Please, go to your Lightning wallet in order to make a payment for this invoice.",
     "broadcastButton": "Broadcast",
     "broadcastError": "Error",
@@ -469,6 +476,8 @@
     "clear_search": "Clear search",
     "details_type": "Type",
     "details_use_with_hardware_wallet": "Use with Hardware Wallet",
+    "keystone_once_from_send": "For Keystone, open Send and select the one-send replay protection override.",
+    "unified_hardware_or_once": "Enable this setting for a device that signs with XBT Unified (0x21). For Keystone, you can choose the one-send option on the Send screen.",
     "details_yes_delete": "Yes, delete",
     "enter_bip38_password": "Enter password to decrypt",
     "export_title": "Wallet Export",

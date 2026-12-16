@@ -1,5 +1,5 @@
 import { isXbtAccount } from '../../blue_modules/xbt-account-groups';
-import { STANDARD_HARDWARE_RELEASE_ENABLED } from '../../class/xbt/standard-hardware';
+import { STANDARD_HARDWARE_RELEASE_ENABLED, STANDARD_HARDWARE_UNAVAILABLE_MESSAGE } from '../../class/xbt/standard-hardware';
 import { BtcWatchOnlyWallet } from '../../class/wallets/btc-watch-only-wallet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -72,6 +72,8 @@ const WalletDetails: React.FC = () => {
     wallet instanceof WatchOnlyWallet && wallet.useWithHardwareWalletEnabled(),
   );
   const [hardwareMode, setHardwareMode] = useState(wallet instanceof WatchOnlyWallet ? wallet.getHardwareSigningMode() : 'unified');
+  const standardHardwareUnavailable = wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable();
+  const canUseStandardSignerOnce = wallet instanceof WatchOnlyWallet && wallet.canUseStandardSignerOnce();
   const [isBIP47Enabled, setIsBIP47Enabled] = useState<boolean>(wallet.isBIP47Enabled ? wallet.isBIP47Enabled() : false);
 
   const [isContactsVisible, setIsContactsVisible] = useState<boolean>(
@@ -708,7 +710,15 @@ const WalletDetails: React.FC = () => {
                   bottomDivider
                 />
               )}
-              {wallet instanceof WatchOnlyWallet && wallet.isXbtSigningCompatible() && (
+              {standardHardwareUnavailable && (
+                <SettingsListItem
+                  title="Standard hardware signing (Keystone)"
+                  subtitle={canUseStandardSignerOnce ? loc.wallets.keystone_once_from_send : STANDARD_HARDWARE_UNAVAILABLE_MESSAGE}
+                  subtitleNumberOfLines={0}
+                  bottomDivider
+                />
+              )}
+              {wallet instanceof WatchOnlyWallet && wallet.isXbtSigningCompatible() && !standardHardwareUnavailable && (
                 <SettingsListItem
                   title={`${loc.wallets.details_use_with_hardware_wallet} (XBT ${hardwareMode === 'standard' ? 'Standard' : 'Unified'})`}
                   switch={{
@@ -721,7 +731,9 @@ const WalletDetails: React.FC = () => {
                           'Enable XBT external signing',
                           hardwareMode === 'standard'
                             ? 'Use standard Native SegWit signing. Only coins with verified separation can be used. Your recovery phrase stays on the device.'
-                            : 'Your signing device must support this account’s Native SegWit or Taproot PSBTs with Unified Sighash 0x21. Ordinary BTC signatures will be rejected. Confirm that your device has compatible XBT firmware.',
+                            : canUseStandardSignerOnce
+                              ? loc.wallets.unified_hardware_or_once
+                              : 'Your signing device must support this account’s Native SegWit or Taproot PSBTs with Unified Sighash 0x21. Ordinary BTC signatures will be rejected. Confirm that your device has compatible XBT firmware.',
                         ))
                       )
                         return;

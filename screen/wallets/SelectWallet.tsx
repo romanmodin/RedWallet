@@ -15,6 +15,7 @@ import { pop } from '../../NavigationService';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SendDetailsStackParamList } from '../../navigation/SendDetailsStackParamList';
 import { BlueSpacing20 } from '../../components/BlueSpacing';
+import { canOpenOnchainSend } from '../send/canOpenOnchainSend';
 
 type NavigationProps = NativeStackNavigationProp<SendDetailsStackParamList, 'SelectWallet'>;
 
@@ -50,8 +51,8 @@ const SelectWallet: React.FC = () => {
       return availableWallets;
     }
 
-    if (!onChainRequireSend && chainType === Chain.ONCHAIN) {
-      return wallets.filter(item => item.chain === Chain.ONCHAIN);
+    if (chainType === Chain.ONCHAIN) {
+      return onChainRequireSend ? wallets.filter(canOpenOnchainSend) : wallets.filter(item => item.chain === Chain.ONCHAIN);
     }
 
     if (chainType) {

@@ -7,9 +7,18 @@ import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { XbtSegwitBech32Wallet } from '../../class/wallets/xbt-segwit-bech32-wallet';
 import { signUnifiedP2wpkhInput, finalizeUnifiedP2wpkhInput } from '../../class/xbt/unified-psbt';
 import { verifyStandardHardwareFunding, assertStandardHardwareResult } from '../../class/xbt/standard-hardware';
-jest.mock('../../class/xbt/separation-service', () => ({ verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()) }));
+import { SeparationEvidenceError } from '../../class/xbt/separation-error';
+import { verifyPublicExclusiveSeparation } from '../../class/xbt/separation-service';
+import { reward } from '../helpers/mined-ancestry-fixture';
+jest.mock('../../class/xbt/separation-service', () => ({
+  verifyPublicFundingSeparation: jest.fn(async (_parents, check) => check()),
+  verifyPublicExclusiveSeparation: jest.fn(async () => {
+    throw new Error('Unexpected exclusive proof request');
+  }),
+}));
 jest.mock('../../class/xbt/standard-hardware', () => ({
   ...jest.requireActual('../../class/xbt/standard-hardware'),
+  STANDARD_HARDWARE_RELEASE_ENABLED: true,
   assertStandardHardwareReleased: jest.fn(),
 }));
 
@@ -59,6 +68,51 @@ it('derives the indexed internal change address when HD watch-only lookup falls 
   expect(changeAddressFallback(watch)).toBe(cold._getInternalAddressByIndex(3));
 });
 
+it('enrolls only the confirmed protected mode and restores the disabled Standard preference on save failure', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  expect(watch.getProtectedHardwareSigningMode()).toBe('standard');
+  const save = jest.fn(async () => {});
+  await expect(watch.enableProtectedHardwareSigning('unified', save)).rejects.toThrow('Signing mode changed');
+  expect(save).not.toHaveBeenCalled();
+  save.mockRejectedValueOnce(new Error('save failed'));
+  await expect(watch.enableProtectedHardwareSigning('standard', save)).rejects.toThrow('save failed');
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(false);
+  await watch.enableProtectedHardwareSigning('standard', save);
+  expect(watch.getHardwareSigningMode()).toBe('standard');
+  expect(watch.allowSend()).toBe(true);
+});
+
+it('discards a confirmed enrollment when a newer hardware setting wins during a successful save', async () => {
+  const { watch } = fixture();
+  watch.setUseWithHardwareWalletEnabled(false);
+  watch.setHardwareSigningMode('standard');
+  let finishSave!: () => void;
+  const pendingSave = new Promise<void>(resolve => {
+    finishSave = resolve;
+  });
+  const enrollment = watch.enableProtectedHardwareSigning('standard', () => pendingSave);
+  watch.setHardwareSigningMode('unified');
+  finishSave();
+  await expect(enrollment).rejects.toThrow('Signing mode changed');
+  expect(watch.getHardwareSigningMode()).toBe('unified');
+  expect(watch.allowSend()).toBe(true);
+});
+
+it('finishes a proven Unified funding check without searching older history', async () => {
+  const f = fixture();
+  const raw = jest.fn(f.source.raw);
+  const exclusive = jest.fn();
+  const separation = jest.fn(f.source.separation);
+  const proof = await verifyStandardHardwareFunding(f.coins, { ...f.source, raw, separation, exclusive });
+  expect(raw.mock.calls).toEqual([[[f.parent.getId()]], [[f.ancestor.getId()]]]);
+  expect(separation).toHaveBeenCalledTimes(1);
+  expect(exclusive).not.toHaveBeenCalled();
+  expect(proof.replayCheckSkipped).toBeUndefined();
+  expect(proof.exclusiveInput).toBeUndefined();
+});
 it('verifies cryptographic Unified funding rather than a flag alone', async () => {
   const f = fixture();
   await expect(verifyStandardHardwareFunding(f.coins, f.source)).resolves.toHaveProperty('parents');
@@ -189,18 +243,17 @@ it('ignores late proof results after the wallet or signing mode changes', async 
   });
   jest.spyOn(BlueElectrum, 'multiGetHistoryByAddress').mockImplementation(f.source.history as any);
   jest.spyOn(BlueElectrum, 'getReportedBlockTip').mockImplementation(f.source.tip);
-  const pending = f.watch.prepareStandardHardwareSigning(f.coins);
+  const pending = expect(f.watch.prepareStandardHardwareSigning(f.coins)).rejects.toThrow('Signing mode changed');
   f.watch.setHardwareSigningMode('unified');
   resume();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  resume();
-  await expect(pending).rejects.toThrow('Signing mode changed');
+  await pending;
+  expect(BlueElectrum.multiGetTransactionByTxid).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the default host build closed to standard signing', () => {
   const production = jest.requireActual('../../class/xbt/standard-hardware');
   expect(production.STANDARD_HARDWARE_RELEASE_ENABLED).toBe(false);
-  expect(() => production.assertStandardHardwareReleased()).toThrow('coin separation');
+  expect(() => production.assertStandardHardwareReleased()).toThrow(production.STANDARD_HARDWARE_UNAVAILABLE_MESSAGE);
 });
 
 it('cannot treat a Unified witness as proof of a chain-exclusive txid', () => {
@@ -377,16 +430,18 @@ it('checks only selected inputs when constructing a standard request', async () 
   expect(request.psbt.data.inputs[0].sighashType).toBe(1);
 });
 
-function automaticSendFixture(unsupported: boolean[]) {
+function automaticSendFixture(unsupported: boolean[], mined: boolean[] = []) {
   const coins = unsupported.map((_, index) => fixture(31 + index));
   const { watch, targets, change } = coins[0];
   watch.setHardwareSigningMode('standard');
+  const rewards = coins.map((_, i) => (mined[i] ? reward(20 + i) : undefined));
   const parents = coins.map((f, i) => {
     const parent = f.parent.clone();
     if (unsupported[i]) parent.setWitness(0, []);
+    if (rewards[i]) parent.ins[0].hash = rewards[i]!.getHash();
     return parent;
   });
-  const pool = coins.flatMap(f => f.coins);
+  const pool = coins.flatMap((f, i) => f.coins.map(coin => ({ ...coin, txid: parents[i].getId() })));
   watch._hdWalletInstance!._utxo = pool;
   jest.spyOn(watch._hdWalletInstance!, 'getTransactions').mockReturnValue(
     parents.map(p => ({
@@ -395,7 +450,12 @@ function automaticSendFixture(unsupported: boolean[]) {
       confirmations: 10,
     })) as any,
   );
-  const raws = Object.assign({}, ...coins.map(f => f.raws), Object.fromEntries(parents.map(p => [p.getId(), p.toHex()])));
+  const raws = Object.assign(
+    {},
+    ...coins.map(f => f.raws),
+    Object.fromEntries(parents.map(p => [p.getId(), p.toHex()])),
+    Object.fromEntries(rewards.flatMap(r => (r ? [[r.getId(), r.toHex()]] : []))),
+  );
   const raw = jest
     .spyOn(BlueElectrum, 'multiGetTransactionByTxid')
     .mockImplementation((async (ids: string[]) => Object.fromEntries(ids.map(id => [id, raws[id]]))) as any);
@@ -430,6 +490,50 @@ it('automatically selects the verified alternate and reviews its exact fee befor
   expect(fee).toBe(exactFee);
   expect(f.retry.reviewFee).toHaveBeenCalledWith(exactFee);
   expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+});
+
+it.each(['NEGATIVE_PROOF', 'INVALID_PROOF'] as const)('reselects a fully verified alternate for a candidate-local %s', async reason => {
+  const f = automaticSendFixture([true, false, false], [true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive.mockClear().mockRejectedValueOnce(new SeparationEvidenceError(reason));
+  const { psbt, fee } = await f.send();
+  expect(exclusive).toHaveBeenCalledTimes(1);
+  expect(psbt.txInputs[0].hash).toEqual(f.parents[1].getHash());
+  expect(f.retry.reviewFee).toHaveBeenCalledWith(fee);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+});
+
+it('preserves a negative proof reason for explicit selection and never exports that coin', async () => {
+  const f = automaticSendFixture([true, false], [true]);
+  jest.mocked(verifyPublicExclusiveSeparation).mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'));
+  await expect(f.watch.createStandardHardwareSend([f.pool[0]], f.targets, 1, f.change, undefined, f.retry)).rejects.toMatchObject({
+    reason: 'NEGATIVE_PROOF',
+  });
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[1].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
+});
+
+it('preserves the second negative proof and does not select a third coin', async () => {
+  const f = automaticSendFixture([true, true, false], [true, true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive
+    .mockClear()
+    .mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'))
+    .mockRejectedValueOnce(new SeparationEvidenceError('NEGATIVE_PROOF'));
+  await expect(f.send()).rejects.toThrow('NEGATIVE_PROOF');
+  expect(exclusive).toHaveBeenCalledTimes(2);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[2].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
+});
+
+it('does not change coin selection when the explorer tip is stale', async () => {
+  const f = automaticSendFixture([true, false], [true]);
+  const exclusive = jest.mocked(verifyPublicExclusiveSeparation);
+  exclusive.mockClear().mockRejectedValueOnce(new SeparationEvidenceError('STALE'));
+  await expect(f.send()).rejects.toMatchObject({ reason: 'STALE' });
+  expect(exclusive).toHaveBeenCalledTimes(1);
+  expect(f.raw.mock.calls.flat(2)).not.toContain(f.pool[1].txid);
+  expect(f.retry.reviewFee).not.toHaveBeenCalled();
 });
 
 it('uses the explicit Coin Control pool once and preserves Send Max', async () => {
@@ -553,9 +657,22 @@ it('signs a previously blocked selection only for the reviewed opt-out send', as
   const tx = f.watch.combinePsbt(psbt, returned);
   const broadcast = jest.spyOn(BlueElectrum, 'broadcastStandardHardware').mockResolvedValue(tx.getId());
   await expect(f.watch.broadcastTx(tx.toHex())).resolves.toBe(true);
-  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true);
+  expect(broadcast).toHaveBeenCalledWith(tx.toHex(), expect.anything(), expect.any(Function), true, f.watch);
   await expect(f.watch.createStandardHardwareSend(f.pool, f.targets, 1, f.change)).rejects.toThrow('unsupported funding signatures');
   expect(f.watch.replayCheckSkippedFor(psbt)).toBe(false);
+});
+
+it.each([
+  { height: 1000008, reason: '2 of the six XBT confirmations' },
+  { height: 0, reason: '0 of the six XBT confirmations' },
+  { height: 961639, reason: 'predates XBT activation' },
+  { height: 1000010, reason: 'could not confirm the selected coin' },
+])('explains the XBT funding condition for an explicit one-send exception at height $height', async ({ height, reason }) => {
+  const f = fixture();
+  f.histories[f.receive][0].height = height;
+  const separation = jest.fn();
+  await expect(verifyStandardHardwareFunding(f.coins, { ...f.source, separation }, true)).rejects.toThrow(reason);
+  expect(separation).not.toHaveBeenCalled();
 });
 
 it('still rejects mismatched selected amounts when the replay check is skipped', async () => {
