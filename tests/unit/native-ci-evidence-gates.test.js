@@ -99,3 +99,28 @@ test.each([
     expect(actual).toBe(expected);
   }
 });
+
+test('the protected mixed-input probe and required receipt run for the internal release qualification branch', () => {
+  const hardware = fs.readFileSync(path.join(root, '.github/workflows/standard-hardware-ios.yml'), 'utf8');
+  for (const step of ['Verify protected mixed-input Send on an offline iPhone', 'Upload protected mixed-input receipt']) {
+    const line = hardware.split('- name: ' + step + '\n')[1].split('\n')[0];
+    const condition = line.slice(line.indexOf('${{') + 3, line.lastIndexOf('}}')).trim();
+    for (const [scope, head, expected] of [
+      ['internal-testing', 'release/ios-combined-lightning-exclusive-recheck', true],
+      ['internal-testing', 'fix/keystone-exclusive-internal', true],
+      ['standard', 'release/ios-combined-lightning-exclusive-recheck', false],
+      ['internal-testing', 'unrelated', false],
+    ]) {
+      expect(
+        vm.runInNewContext(condition, {
+          env: { REDWALLET_SIGNING_SCOPE: scope },
+          github: { head_ref: head, ref_name: head },
+          startsWith: (value, prefix) => value.startsWith(prefix),
+          always: () => true,
+        }),
+      ).toBe(expected);
+    }
+  }
+  expect(hardware).toContain('test -s ios-exclusive-send.json');
+  expect(hardware.split('- name: Upload protected mixed-input receipt')[1]).toContain('if-no-files-found: error');
+});

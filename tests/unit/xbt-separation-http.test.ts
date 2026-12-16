@@ -1,7 +1,11 @@
 import { NativeModules } from 'react-native';
 import { getSeparationHTTP as nativeGet } from '../../class/xbt/separation-http.native';
 import { getSeparationHTTP as nodeGet } from '../../class/xbt/separation-http';
-import { validateSeparationRequest, SEPARATION_EVIDENCE as base, SEPARATION_ANCHOR as anchor } from '../../class/xbt/separation-http-policy';
+import {
+  validateSeparationRequest,
+  SEPARATION_EVIDENCE as base,
+  SEPARATION_ANCHOR as anchor,
+} from '../../class/xbt/separation-http-policy';
 
 const hash = 'ab'.repeat(32);
 const url = base + '/blocks/tip/height';
@@ -59,12 +63,12 @@ test.each([
   anchor + '/tx/' + hash + '/hex',
   anchor + '/block/' + hash + '/header',
   base + '/block-height/0',
-])('blocks URL ambiguity and non-proof route %s before requesting', async (value) => {
+])('blocks URL ambiguity and non-proof route %s before requesting', async value => {
   const bridge = native();
   await expect(nativeGet(value, 160, new AbortController().signal)).rejects.toThrow();
   expect(bridge.get).not.toHaveBeenCalled();
 });
-test.each([0, -1, 1.5, NaN, Infinity, 16385])('rejects metadata limit %s', (limit) => {
+test.each([0, -1, 1.5, NaN, Infinity, 16385])('rejects metadata limit %s', limit => {
   expect(() => validateSeparationRequest(url, limit)).toThrow();
 });
 test('does not fall back to fetch when the native module is unavailable', async () => {
@@ -91,7 +95,7 @@ test.each([
   { status: 200, url, body: 'x', serverTime: 1.5 },
   { status: 200, url, body: 'x', serverTime: 0x1_0000_0000 },
   { status: 200, url, body: 'x', serverTime: '2000000000' },
-])('rejects invalid native response %#', async (response) => {
+])('rejects invalid native response %#', async response => {
   const bridge = native();
   bridge.get.mockResolvedValue(response as any);
   await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toThrow('Invalid');
@@ -108,7 +112,7 @@ test('abort cancels exactly the active request and ignores its late successful r
   let complete!: (value: any) => void;
   bridge.get.mockImplementation(
     () =>
-      new Promise((resolve) => {
+      new Promise(resolve => {
         complete = resolve;
       }),
   );
@@ -133,7 +137,7 @@ test('native errors cannot invoke a fallback or leak their detailed error text',
   const bridge = native();
   bridge.get.mockRejectedValue(new Error('internal data'));
   global.fetch = jest.fn();
-  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toThrow('Separation evidence request failed');
+  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toThrow('EVIDENCE_UNAVAILABLE');
   expect(global.fetch).not.toHaveBeenCalled();
 });
 test('Node adapter rejects redirects and bounds chunked bytes before buffering the full body', async () => {
@@ -159,4 +163,15 @@ test('Node adapter rejects redirects and bounds chunked bytes before buffering t
   await expect(nodeGet(url, 160, new AbortController().signal)).rejects.toThrow('too large');
   expect(reader.read).toHaveBeenCalledTimes(2);
   expect(reader.cancel).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['proof_http_transient', 'TRANSPORT'],
+  ['proof_http_timeout', 'DEADLINE'],
+  ['proof_http_invalid', 'INVALID_PROOF'],
+  ['proof_http_failed', 'EVIDENCE_UNAVAILABLE'],
+])('native bridge classifies %s without leaking provider data', async (code, reason) => {
+  const bridge = native();
+  bridge.get.mockRejectedValue({ code, message: 'private details' });
+  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toMatchObject({ reason });
 });
