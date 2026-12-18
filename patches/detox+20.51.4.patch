@@ -1,0 +1,41 @@
+diff --git a/node_modules/detox/src/devices/common/drivers/ios/tools/AppleSimUtils.js b/node_modules/detox/src/devices/common/drivers/ios/tools/AppleSimUtils.js
+--- a/node_modules/detox/src/devices/common/drivers/ios/tools/AppleSimUtils.js
++++ b/node_modules/detox/src/devices/common/drivers/ios/tools/AppleSimUtils.js
+@@ -557,10 +557,14 @@
+     const archArgs = arch ? `--arch=${arch} ` : '';
+     const cmdArgs = quote(_.flatten(this._mergeLaunchArgs(launchArgs, languageAndLocale)));
+     let launchBin = `SIMCTL_CHILD_GULGeneratedClassDisposeDisabled=YES SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="${dylibs}" ` +
+-      `/usr/bin/xcrun simctl launch ${archArgs}${udid} ${bundleId} --args ${cmdArgs}`;
+-
++      `exec /usr/bin/xcrun simctl launch ${archArgs}${udid} ${bundleId} --args ${cmdArgs}`;
++
++    // Replace the shell so timeout kills the actual simctl launch. Await exit;
++    // never leave a late launch racing the next test or retry it implicitly.
+     const result = await childProcess.execWithRetriesAndLogs(launchBin, {
+-      retries: 1,
++      retries: 0,
++      timeout: 120000,
++      killSignal: 'SIGKILL',
+       statusLogs: {
+         trying: `Launching ${bundleId}...`,
+       },
+diff --git a/node_modules/detox/src/utils/childProcess/exec.js b/node_modules/detox/src/utils/childProcess/exec.js
+--- a/node_modules/detox/src/utils/childProcess/exec.js
++++ b/node_modules/detox/src/utils/childProcess/exec.js
+@@ -22,6 +22,7 @@
+     prefix = null,
+     args = null,
+     timeout,
++    killSignal,
+     statusLogs = {},
+     verbosity = 'normal',
+     maxBuffer,
+@@ -43,7 +44,7 @@
+       } else if (statusLogs.retrying) {
+         _logExecRetrying(logger, cmd, tryNumber, lastError);
+       }
+-      result = await exec(cmd, _.omitBy({ timeout, maxBuffer }, _.isUndefined));
++      result = await exec(cmd, _.omitBy({ timeout, maxBuffer, killSignal }, _.isUndefined));
+     });
+   } catch (err) {
+     const failReason = err.code == null && timeout > 0

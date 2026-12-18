@@ -71,7 +71,7 @@ test.each([{}, { notifications: 'YES' }, { notifications: 'YES', camera: 'YES' }
             [
               'xcrun',
               ['simctl', 'privacy', id, permissions.camera === 'YES' ? 'grant' : 'revoke', 'camera', 'com.romanmodin.redwallet'],
-              { encoding: 'utf8', timeout: 15000 },
+              { encoding: 'utf8', timeout: 60000 },
             ],
           ]
         : [],

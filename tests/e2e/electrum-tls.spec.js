@@ -6,6 +6,7 @@ const tls = require('tls');
 const assert = require('assert').strict;
 const { cleanupTlsFixture } = require('./tls-fixture-cleanup');
 const { prepareTlsApp } = require('./tls-setup');
+const { runNativeCommand } = require('./native-command');
 const { settleIosHostKeyboard } = require('./tls-host-keyboard');
 const { observeNativeSetupStep } = require('./native-setup-step');
 const { execFileSync } = require('child_process');
@@ -84,18 +85,13 @@ describe('native Electrum TLS authentication', () => {
       const directory = path.join(process.cwd(), 'artifacts/tls/diagnostics', scenario.id);
       fs.mkdirSync(directory, { recursive: true });
       const setupEntries = [];
-      const setup = (name, action, timeoutMs) =>
-        observeNativeSetupStep(
-          name,
-          action,
-          entry => {
-            setupEntries.push(entry);
-            fs.writeFileSync(path.join(directory, 'setup.json'), JSON.stringify(setupEntries, null, 2) + '\n');
-            console.log('[tls-e2e] setup:', scenario.id, JSON.stringify(entry));
-          },
-          timeoutMs,
-        );
-      const run = (command, args, options) => execFileSync(command, args, options).toString();
+      const trace = entry => {
+        setupEntries.push(entry);
+        fs.writeFileSync(path.join(directory, 'setup.json'), JSON.stringify(setupEntries, null, 2) + '\n');
+        console.log('[tls-e2e] setup:', scenario.id, JSON.stringify(entry));
+      };
+      const setup = (name, action, timeoutMs) => observeNativeSetupStep(name, action, trace, timeoutMs);
+      const run = runNativeCommand;
       const sockets = new Set();
       const server = tls.createServer({ key: fixture('server.key'), cert: fixture(scenario.cert) }, socket => {
         // A deliberate app restart can reset a disposable test connection.
@@ -127,7 +123,7 @@ describe('native Electrum TLS authentication', () => {
       server.on('tlsClientError', () => {});
       await new Promise(resolve => server.listen(0, '0.0.0.0', resolve));
       try {
-        resetReceipt = await prepareTlsApp({ device, setup, run });
+        resetReceipt = await prepareTlsApp({ device, setup, run, trace });
         if (resetReceipt) fs.writeFileSync(path.join(directory, 'reset.json'), JSON.stringify(resetReceipt, null, 2) + '\n');
         console.log('[tls-e2e] app launched:', scenario.name);
         // Settings polling/reconnect timers must not hold every iOS action at idle.

@@ -11,7 +11,10 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
     @objc static func requiresMainQueueSetup() -> Bool { false }
     @objc func constantsToExport() -> [AnyHashable: Any] {
         let scope = Bundle.main.object(forInfoDictionaryKey: "RedWalletKeystoneScope") as? String
-        return ["internalKeystone": scope == "internal-testing"]
+        return [
+            "internalKeystone": scope == "internal-testing",
+            "keystoneOneSend": scope == "standard" || scope == "internal-testing",
+        ]
     }
     override init() {
         super.init()
@@ -25,12 +28,29 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
              resolver resolve: @escaping RCTPromiseResolveBlock,
              rejecter reject: @escaping RCTPromiseRejectBlock) {
         guard UIApplication.shared.applicationState == .active, limit.isFinite, limit >= 1, limit <= 2_000_000, limit.rounded(.down) == limit else {
-            reject("proof_http_invalid", "Invalid separation evidence request.", nil); return
+            reject("proof_http_invalid_request", "Invalid separation evidence request.", nil); return
         }
         transport.get(id: identifier, url: url, limit: Int(limit)) { result in
             switch result {
             case .success(let value): resolve(["status": 200, "url": value.url, "body": value.body, "serverTime": value.serverTime])
-            case .failure: reject("proof_http_failed", "Coin separation evidence request failed.", nil)
+            case .failure(let error):
+                let code: String
+                if let failure = error as? SeparationHTTPFailure {
+                    switch failure {
+                    case .timedOut: code = "proof_http_timeout"
+                    case .transientHTTP, .unavailable: code = "proof_http_transient"
+                    case .invalidRequest: code = "proof_http_invalid_request"
+                    case .invalidReply: code = "proof_http_invalid"
+                    case .canceled: code = "proof_http_failed"
+                    }
+                } else if let urlError = error as? URLError,
+                          [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+                           .cannotFindHost, .dnsLookupFailed].contains(urlError.code) {
+                    code = urlError.code == .timedOut ? "proof_http_timeout" : "proof_http_transient"
+                } else {
+                    code = "proof_http_failed"
+                }
+                reject(code, "Coin separation evidence request failed.", nil)
             }
         }
     }
