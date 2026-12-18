@@ -28,7 +28,7 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
              resolver resolve: @escaping RCTPromiseResolveBlock,
              rejecter reject: @escaping RCTPromiseRejectBlock) {
         guard UIApplication.shared.applicationState == .active, limit.isFinite, limit >= 1, limit <= 2_000_000, limit.rounded(.down) == limit else {
-            reject("proof_http_invalid", "Invalid separation evidence request.", nil); return
+            reject("proof_http_invalid_request", "Invalid separation evidence request.", nil); return
         }
         transport.get(id: identifier, url: url, limit: Int(limit)) { result in
             switch result {
@@ -39,7 +39,8 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
                     switch failure {
                     case .timedOut: code = "proof_http_timeout"
                     case .transientHTTP, .unavailable: code = "proof_http_transient"
-                    case .invalidRequest, .invalidReply: code = "proof_http_invalid"
+                    case .invalidRequest: code = "proof_http_invalid_request"
+                    case .invalidReply: code = "proof_http_invalid"
                     case .canceled: code = "proof_http_failed"
                     }
                 } else if let urlError = error as? URLError,

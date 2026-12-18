@@ -10,7 +10,7 @@ export type SeparationReason =
   | 'EVIDENCE_UNAVAILABLE';
 
 // Fixed diagnostic labels only; never include provider text or wallet data.
-export type SeparationStage = 'EXPLORER_RESPONSE' | 'EVIDENCE_CHECK' | 'PROOF_CHECK';
+export type SeparationStage = 'NATIVE_REQUEST' | 'EXPLORER_RESPONSE' | 'EVIDENCE_CHECK' | 'PROOF_CHECK';
 
 const messages: Record<SeparationReason, string> = {
   TRANSPORT: 'an explorer connection is temporarily unavailable',
