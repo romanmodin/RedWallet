@@ -52,7 +52,7 @@ export async function getSeparationHTTPResponse(url: string, limit: number, sign
             result.serverTime > 0xffffffff ||
             Buffer.byteLength(result.body, 'utf8') > limit
           ) {
-            finish(new Error('Invalid separation evidence response'));
+            finish(new SeparationEvidenceError('INVALID_PROOF', 'EXPLORER_RESPONSE'));
           } else finish(undefined, result);
         },
         (error: unknown) => {
@@ -63,15 +63,16 @@ export async function getSeparationHTTPResponse(url: string, limit: number, sign
                 ? 'TRANSPORT'
                 : code === 'proof_http_timeout'
                   ? 'DEADLINE'
-                  : code === 'proof_http_invalid'
+                  : code === 'proof_http_invalid' || code === 'proof_http_invalid_request'
                     ? 'INVALID_PROOF'
                     : 'EVIDENCE_UNAVAILABLE',
+              code === 'proof_http_invalid_request' ? 'NATIVE_REQUEST' : code === 'proof_http_invalid' ? 'EXPLORER_RESPONSE' : undefined,
             ),
           );
         },
       );
     } catch {
-      finish(new Error('Separation evidence request failed'));
+      finish(new SeparationEvidenceError('EVIDENCE_UNAVAILABLE'));
     }
   });
 }

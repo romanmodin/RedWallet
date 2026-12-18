@@ -9,6 +9,9 @@ export type SeparationReason =
   | 'NO_ANCESTRY'
   | 'EVIDENCE_UNAVAILABLE';
 
+// Fixed diagnostic labels only; never include provider text or wallet data.
+export type SeparationStage = 'NATIVE_REQUEST' | 'EXPLORER_RESPONSE' | 'EVIDENCE_CHECK' | 'PROOF_CHECK';
+
 const messages: Record<SeparationReason, string> = {
   TRANSPORT: 'an explorer connection is temporarily unavailable',
   DEADLINE: 'the evidence request was canceled or the search exceeded its time limit',
@@ -21,8 +24,13 @@ const messages: Record<SeparationReason, string> = {
 };
 
 export class SeparationEvidenceError extends Error {
-  constructor(readonly reason: SeparationReason) {
-    super(`Coin separation could not be verified [${reason}]: ${messages[reason]}. Standard signing is blocked.`);
+  constructor(
+    readonly reason: SeparationReason,
+    readonly stage?: SeparationStage,
+  ) {
+    super(
+      `Coin separation could not be verified [${reason}]: ${messages[reason]}. Standard signing is blocked.${stage ? ' Stage: ' + stage + '.' : ''}`,
+    );
     this.name = 'SeparationEvidenceError';
   }
 }

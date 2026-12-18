@@ -46,7 +46,9 @@ const artifacts = path.resolve('artifacts/standard-hardware-native');
 const step = (label: string) => console.info('[standard-native] ' + label);
 // Keep the expected diagnostics independent of the production error class.
 const invalidProofMessage =
-  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked.';
+  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked. Stage: EVIDENCE_CHECK.';
+const invalidResponseMessage =
+  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked. Stage: EXPLORER_RESPONSE.';
 const deadlineMessage =
   'Coin separation could not be verified [DEADLINE]: the evidence request was canceled or the search exceeded its time limit. Standard signing is blocked.';
 const hostField = (value = XBT_ELECTRUM_PRESETS[0].host) =>
@@ -478,7 +480,7 @@ suite('Standard hardware iOS qualification', () => {
           // The native 8s deadline and the JS abort both map to DEADLINE.
           // Redirect and size violations map to INVALID_PROOF. Assert the
           // exact new reason-specific fail-closed message, not any alert.
-          await waitForText(mode === 'slow' ? deadlineMessage : invalidProofMessage, 60000);
+          await waitForText(mode === 'slow' ? deadlineMessage : invalidResponseMessage, 60000);
           assert.equal(await dismissAlertByText('OK', 15000, false), true);
           assert(fixture.explorerRequests.length > before, mode + ' reached the TLS fixture');
           assert(fixture.faultResponses[mode] > beforeFault, mode + ' emitted its own TLS fault response');

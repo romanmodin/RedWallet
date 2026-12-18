@@ -13,8 +13,27 @@ import { SeparationEvidenceError, type SeparationReason } from './separation-err
 const CHECKPOINT_HASH = '00000000000000000001d82da6ecccf08e07afa383f9212b0e1b95cc72430c00';
 const HASH = /^[0-9a-f]{64}$/;
 const unavailable = (reason: SeparationReason = 'INVALID_PROOF'): never => {
-  throw new SeparationEvidenceError(reason);
+  throw new SeparationEvidenceError(reason, reason === 'INVALID_PROOF' ? 'EVIDENCE_CHECK' : undefined);
 };
+
+// Annotate synchronous evidence decoding/check failures without changing the
+// verifier's decision or retaining the underlying error (which may contain data).
+function checkedProof<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof SeparationEvidenceError) throw error;
+    throw new SeparationEvidenceError('INVALID_PROOF', 'PROOF_CHECK');
+  }
+}
+
+function parseMetadata(value: string): any {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return unavailable();
+  }
+}
 
 function chainEvidence(requestLimit: number, assertAuthorized: () => void) {
   // Collection has an elapsed-time budget independent of the phone’s wall clock.
@@ -39,7 +58,7 @@ function chainEvidence(requestLimit: number, assertAuthorized: () => void) {
     }
   };
   const get = async (host: string, path: string, limit = 16384): Promise<string> => (await request(host, path, limit)).body;
-  const json = async (path: string): Promise<any> => JSON.parse(await get(EVIDENCE, path));
+  const json = async (path: string): Promise<any> => parseMetadata(await get(EVIDENCE, path));
   const agreedHashAt = async (height: number) => {
     const [hash, anchor] = await Promise.all([get(EVIDENCE, '/block-height/' + height), get(ANCHOR, '/block-height/' + height)]);
     if (!HASH.test(hash) || !HASH.test(anchor)) unavailable();
@@ -103,11 +122,11 @@ export async function verifyPublicFundingSeparation(funding: Transaction[], asse
         json(`/tx/${spent.txid}/merkle-proof`),
         get(EVIDENCE, `/block/${blockHash}/header`, 160),
       ]);
-      parseVerifiedParentTransaction(spent.txid, rawTransaction);
+      checkedProof(() => parseVerifiedParentTransaction(spent.txid, rawTransaction));
       if (merkle?.block_height !== height) unavailable();
       if ((await agreedHashAt(height)) !== blockHash) unavailable();
       const blockViews = await Promise.all([get(EVIDENCE, `/block/${blockHash}`), get(ANCHOR, `/block/${blockHash}`)]);
-      const blocks = blockViews.map(value => JSON.parse(value));
+      const blocks = blockViews.map(parseMetadata);
       if (
         blocks.some(
           block =>
@@ -120,10 +139,22 @@ export async function verifyPublicFundingSeparation(funding: Transaction[], asse
         blocks[0].tx_count !== blocks[1].tx_count
       )
         unavailable();
-      verifyFundingConflict(
-        parent,
-        { rawTransaction, header, position: merkle.pos, merkle: merkle.merkle },
-        { height, blockHash, tipHeight: startTip, txCount: blocks[1].tx_count },
+      checkedProof(() =>
+        verifyFundingConflict(
+          parent,
+          {
+            rawTransaction,
+            header,
+            position: merkle.pos,
+            merkle: merkle.merkle,
+          },
+          {
+            height,
+            blockHash,
+            tipHeight: startTip,
+            txCount: blocks[1].tx_count,
+          },
+        ),
       );
       if (anchors.has(height) && anchors.get(height) !== blockHash) unavailable();
       anchors.set(height, blockHash);
@@ -158,7 +189,7 @@ async function proveShaReward(
     get(EVIDENCE, endpoint + '/txid/0', 64),
     get(EVIDENCE, endpoint + '/header', 160),
     json(endpoint),
-    get(ANCHOR, endpoint).then(value => JSON.parse(value)),
+    get(ANCHOR, endpoint).then(parseMetadata),
   ]);
   if (
     !HASH.test(id) ||
@@ -167,13 +198,15 @@ async function proveShaReward(
   )
     unavailable();
   const [rawTransaction, branch] = await Promise.all([get(EVIDENCE, '/tx/' + id + '/hex', 2000000), json('/tx/' + id + '/merkle-proof')]);
-  parseVerifiedParentTransaction(id, rawTransaction);
+  checkedProof(() => parseVerifiedParentTransaction(id, rawTransaction));
   if (branch?.block_height !== height || branch.pos !== 0) unavailable();
-  const reward = verifyMinedAncestry(
-    selected,
-    ancestry,
-    { rawTransaction, header, position: branch.pos, merkle: branch.merkle },
-    { height, tipHeight, blockHash, txCount: evidenceBlock.tx_count },
+  const reward = checkedProof(() =>
+    verifyMinedAncestry(
+      selected,
+      ancestry,
+      { rawTransaction, header, position: branch.pos, merkle: branch.merkle },
+      { height, tipHeight, blockHash, txCount: evidenceBlock.tx_count },
+    ),
   );
   return { reward, blockHash };
 }
