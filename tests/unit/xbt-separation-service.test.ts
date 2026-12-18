@@ -139,7 +139,10 @@ it.each(['1000004', '999999', '1000005.5', 'NaN'])('rejects insufficient or malf
 it('rejects mismatched raw transactions and malformed proofs', async () => {
   const f = fixture();
   f.rewrite((url, value) => (url.endsWith('/hex') ? f.parent.toHex() : value));
-  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
+  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'PROOF_CHECK',
+  });
   f.rewrite((url, value) => (url.endsWith('/merkle-proof') ? '{"block_height":1000001}' : value));
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 });
@@ -296,4 +299,25 @@ it('rejects tip-time disagreement between the fixed proof providers', async () =
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 
   expect(f.calls.some(url => url.includes('/outspend/'))).toBe(false);
+});
+
+it('distinguishes an evidence-check refusal from the transport response stage', async () => {
+  const f = fixture();
+  f.spent.spent = false;
+  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'EVIDENCE_CHECK',
+  });
+});
+
+it('keeps malformed metadata diagnostics separate and does not include provider text', async () => {
+  const f = fixture();
+  f.rewrite((url, value) => (url.endsWith('/merkle-proof') ? 'private provider text' : value));
+  try {
+    await verifyPublicFundingSeparation([f.parent], () => {});
+    throw new Error('Unexpected success');
+  } catch (error) {
+    expect(error).toMatchObject({ reason: 'INVALID_PROOF', stage: 'EVIDENCE_CHECK' });
+    expect(String(error)).not.toContain('private provider text');
+  }
 });

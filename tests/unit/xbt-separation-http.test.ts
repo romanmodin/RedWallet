@@ -98,7 +98,10 @@ test.each([
 ])('rejects invalid native response %#', async response => {
   const bridge = native();
   bridge.get.mockResolvedValue(response as any);
-  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toThrow('Invalid');
+  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'EXPLORER_RESPONSE',
+  });
 });
 test('pre-aborted request never reaches native code', async () => {
   const bridge = native();
@@ -174,4 +177,36 @@ test.each([
   const bridge = native();
   bridge.get.mockRejectedValue({ code, message: 'private details' });
   await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toMatchObject({ reason });
+});
+
+test('distinguishes a native transport response refusal from local proof validation', async () => {
+  const bridge = native();
+  bridge.get.mockRejectedValue({
+    code: 'proof_http_invalid',
+    message: 'private provider text',
+  });
+  await expect(nativeGet(url, 160, new AbortController().signal)).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'EXPLORER_RESPONSE',
+  });
+});
+
+test('reports malformed bridge results as a typed transport-response refusal without exposing the result', async () => {
+  const bridge = native();
+  bridge.get.mockResolvedValue({
+    status: 200,
+    url,
+    body: 'private provider text',
+    serverTime: NaN,
+  });
+  try {
+    await nativeGet(url, 160, new AbortController().signal);
+    throw new Error('Unexpected success');
+  } catch (error) {
+    expect(error).toMatchObject({
+      reason: 'INVALID_PROOF',
+      stage: 'EXPLORER_RESPONSE',
+    });
+    expect(String(error)).not.toContain('private provider text');
+  }
 });
