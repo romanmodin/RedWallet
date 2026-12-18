@@ -27,7 +27,10 @@ final class RedWalletSeparationHTTP: NSObject, RCTInvalidating {
     func get(_ identifier: String, url: String, limit: Double,
              resolver resolve: @escaping RCTPromiseResolveBlock,
              rejecter reject: @escaping RCTPromiseRejectBlock) {
-        guard UIApplication.shared.applicationState == .active, limit.isFinite, limit >= 1, limit <= 2_000_000, limit.rounded(.down) == limit else {
+        guard UIApplication.shared.applicationState == .active else {
+            reject("proof_http_inactive", "Separation evidence request requires an active application.", nil); return
+        }
+        guard limit.isFinite, limit >= 1, limit <= 2_000_000, limit.rounded(.down) == limit else {
             reject("proof_http_invalid_request", "Invalid separation evidence request.", nil); return
         }
         transport.get(id: identifier, url: url, limit: Int(limit)) { result in

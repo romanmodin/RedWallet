@@ -63,10 +63,16 @@ export async function getSeparationHTTPResponse(url: string, limit: number, sign
                 ? 'TRANSPORT'
                 : code === 'proof_http_timeout'
                   ? 'DEADLINE'
-                  : code === 'proof_http_invalid' || code === 'proof_http_invalid_request'
+                  : code === 'proof_http_invalid' || code === 'proof_http_invalid_request' || code === 'proof_http_inactive'
                     ? 'INVALID_PROOF'
                     : 'EVIDENCE_UNAVAILABLE',
-              code === 'proof_http_invalid_request' ? 'NATIVE_REQUEST' : code === 'proof_http_invalid' ? 'EXPLORER_RESPONSE' : undefined,
+              code === 'proof_http_inactive'
+                ? 'NATIVE_INACTIVE'
+                : code === 'proof_http_invalid_request'
+                  ? 'NATIVE_REQUEST'
+                  : code === 'proof_http_invalid'
+                    ? 'EXPLORER_RESPONSE'
+                    : undefined,
             ),
           );
         },

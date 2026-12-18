@@ -10,7 +10,7 @@ export type SeparationReason =
   | 'EVIDENCE_UNAVAILABLE';
 
 // Fixed diagnostic labels only; never include provider text or wallet data.
-export type SeparationStage = 'NATIVE_REQUEST' | 'EXPLORER_RESPONSE' | 'EVIDENCE_CHECK' | 'PROOF_CHECK';
+export type SeparationStage = 'NATIVE_INACTIVE' | 'NATIVE_REQUEST' | 'EXPLORER_RESPONSE' | 'EVIDENCE_CHECK' | 'PROOF_CHECK';
 
 const messages: Record<SeparationReason, string> = {
   TRANSPORT: 'an explorer connection is temporarily unavailable',
@@ -29,7 +29,13 @@ export class SeparationEvidenceError extends Error {
     readonly stage?: SeparationStage,
   ) {
     super(
-      `Coin separation could not be verified [${reason}]: ${messages[reason]}. Standard signing is blocked.${stage ? ' Stage: ' + stage + '.' : ''}`,
+      `Coin separation could not be verified [${reason}]: ${
+        reason === 'INVALID_PROOF' && stage === 'NATIVE_INACTIVE'
+          ? 'the app was not active when the evidence request was started; no proof was evaluated for this request'
+          : reason === 'INVALID_PROOF' && stage === 'NATIVE_REQUEST'
+            ? 'the device refused the local evidence request; no proof was evaluated for this request'
+            : messages[reason]
+      }. Standard signing is blocked.${stage ? ' Stage: ' + stage + '.' : ''}`,
     );
     this.name = 'SeparationEvidenceError';
   }

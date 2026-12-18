@@ -2,6 +2,12 @@ import { NativeModules } from 'react-native';
 import { getSeparationHTTP as nativeGet } from '../../class/xbt/separation-http.native';
 import { getSeparationHTTP as nodeGet } from '../../class/xbt/separation-http';
 import {
+  SeparationEvidenceError,
+  isRetryableSeparationError,
+  type SeparationReason,
+  type SeparationStage,
+} from '../../class/xbt/separation-error';
+import {
   validateSeparationRequest,
   SEPARATION_EVIDENCE as base,
   SEPARATION_ANCHOR as anchor,
@@ -234,4 +240,63 @@ test('identifies a local native request refusal separately from an explorer resp
     reason: 'INVALID_PROOF',
     stage: 'NATIVE_REQUEST',
   });
+});
+
+test.each([
+  ['proof_http_inactive', 'NATIVE_INACTIVE', 'app was not active'],
+  ['proof_http_invalid_request', 'NATIVE_REQUEST', 'device refused the local evidence request'],
+])('distinguishes %s from invalid evidence without changing the refusal', async (code, stage, description) => {
+  const bridge = native();
+  bridge.get.mockRejectedValue({ code, message: 'private local detail' });
+  global.fetch = jest.fn();
+  const result = await nativeGet(url, 160, new AbortController().signal).then(
+    () => {
+      throw new Error('Unexpected success');
+    },
+    error => error,
+  );
+  expect(result).toMatchObject({ reason: 'INVALID_PROOF', stage });
+  expect(String(result)).toContain(description);
+  expect(String(result)).toContain('no proof was evaluated for this request');
+  expect(String(result)).not.toContain('private local detail');
+  expect(isRetryableSeparationError(result)).toBe(false);
+  expect(bridge.get).toHaveBeenCalledTimes(1);
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('diagnostic labels retain the machine reason and original retry classification', () => {
+  const reasons: SeparationReason[] = [
+    'TRANSPORT',
+    'DEADLINE',
+    'DISAGREEMENT',
+    'INVALID_PROOF',
+    'NEGATIVE_PROOF',
+    'STALE',
+    'NO_ANCESTRY',
+    'EVIDENCE_UNAVAILABLE',
+  ];
+  const stages: (SeparationStage | undefined)[] = [
+    undefined,
+    'NATIVE_INACTIVE',
+    'NATIVE_REQUEST',
+    'EXPLORER_RESPONSE',
+    'EVIDENCE_CHECK',
+    'PROOF_CHECK',
+  ];
+  for (const reason of reasons) {
+    for (const stage of stages) {
+      const error = new SeparationEvidenceError(reason, stage);
+      expect(error.message).toContain(`[${reason}]`);
+      expect(error.message).toContain('Standard signing is blocked');
+      expect(isRetryableSeparationError(error)).toBe(['TRANSPORT', 'DEADLINE', 'DISAGREEMENT'].includes(reason));
+      const inactive = reason === 'INVALID_PROOF' && stage === 'NATIVE_INACTIVE';
+      const localRequest = reason === 'INVALID_PROOF' && stage === 'NATIVE_REQUEST';
+      expect(error.message.includes('app was not active')).toBe(inactive);
+      expect(error.message.includes('device refused the local evidence request')).toBe(localRequest);
+      expect(error.message.includes('no proof was evaluated')).toBe(inactive || localRequest);
+      if (reason === 'INVALID_PROOF' && !inactive && !localRequest) {
+        expect(error.message).toContain('coin separation evidence is invalid');
+      }
+    }
+  }
 });
