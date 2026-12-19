@@ -1,3 +1,3 @@
-Keystone protected XBT send: clearer replay-protection verification messages, bounded retries for transient evidence failures, exact transaction binding, and safeguards against repeated submission after uncertain broadcast outcomes. Protection remains enabled by default.
+Internal Keystone protected-send diagnostic beta: clearer, privacy-safe explanations for inactive iOS app state and native proof-request refusals. Signature validation, transaction binding, replay checks and retry policy are unchanged.
 
-This internal beta has passed isolated simulator tests; physical Keystone testing is still pending. Use an unfunded test wallet to explore the flow.
+Exact-source simulator and isolated native qualification passed. The physical iPhone failure is not yet confirmed fixed. Use an unfunded test wallet to check the diagnostic flow; no real funds needed.
