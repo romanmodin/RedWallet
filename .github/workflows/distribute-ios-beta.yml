@@ -13,10 +13,10 @@ name: Assign verified BTC and XBT Lightning internal iOS beta
   workflow_dispatch:
     inputs:
       upload_run_id:
-        description: Verified internal Keystone upload for build 1797474355
+        description: Verified internal Keystone upload for build 1797668530
         required: true
         type: string
-        default: "49966329625"
+        default: "50468816817"
 permissions:
   contents: read
   actions: read
