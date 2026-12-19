@@ -32,7 +32,13 @@ export function simulatorServicePids(output) {
 export async function resetArtworkSimulator(
   run,
   deviceId,
-  { now = Date.now, pause = ms => new Promise(resolve => setTimeout(resolve, ms)), permissions = { notifications: 'NO' } } = {},
+  {
+    now = Date.now,
+    pause = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    permissions = { notifications: 'NO' },
+    budgetMs = 120000,
+    trace = () => {},
+  } = {},
 ) {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(deviceId)) throw new Error('Invalid simulator UUID');
   // Wallet tests retain their existing permission choices. Apply them in the
@@ -45,10 +51,9 @@ export async function resetArtworkSimulator(
   const permissionArgs = permissionEntries.length
     ? ['--setPermissions', permissionEntries.map(([key, value]) => key + '=' + value).join(',')]
     : [];
-  // Reuse the original Keychain-reset budget, including all readiness probes.
-  // App launch still has its separate, unchanged 60-second budget.
+  // A single deadline covers the reset and all read-only readiness probes.
   const started = now();
-  const deadline = started + 120000;
+  const deadline = started + budgetMs;
   const observationTimeouts = [];
   let before = null;
   let lastAfter = null;
@@ -68,9 +73,26 @@ export async function resetArtworkSimulator(
     }
     return value;
   };
-  const processes = () =>
+  const command = async (stage, binary, args, options) => {
+    const at = now();
+    trace({ name: stage, status: 'started', started: at });
+    try {
+      const output = await run(binary, args, options);
+      trace({ name: stage, status: 'passed', elapsedMs: now() - at });
+      return output;
+    } catch (error) {
+      trace({
+        name: stage,
+        status: 'failed',
+        elapsedMs: now() - at,
+        error: error.message,
+      });
+      throw error;
+    }
+  };
+  const processes = async stage =>
     simulatorServicePids(
-      run('xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list'], {
+      await command('observe-services-' + stage, 'xcrun', ['simctl', 'spawn', deviceId, 'launchctl', 'list'], {
         encoding: 'utf8',
         // A five-second simctl transport deadline repeatedly interrupted a
         // replacement-shell query in 42824559949 attempt 2. Allow one query to
@@ -82,7 +104,8 @@ export async function resetArtworkSimulator(
     for (;;) {
       remaining();
       try {
-        const result = processes();
+        const result = await processes(stage);
+        trace({ name: 'simulator-services-' + stage, ...result });
         if (stage === 'after') lastAfter = result;
         remaining(); // A late subprocess result is not readiness within our deadline.
         return result;
@@ -98,10 +121,15 @@ export async function resetArtworkSimulator(
   };
   before = await observe('before');
   if (!before.springboard) throw new Error('SpringBoard was not running before simulator reset');
-  run('applesimutils', ['--byId', deviceId, '--bundle', 'com.romanmodin.redwallet', '--clearKeychain', ...permissionArgs], {
-    encoding: 'utf8',
-    timeout: Math.min(60000, remaining()),
-  });
+  await command(
+    'clear-keychain-and-set-permissions',
+    'applesimutils',
+    ['--byId', deviceId, '--bundle', 'com.romanmodin.redwallet', '--clearKeychain', ...permissionArgs],
+    {
+      encoding: 'utf8',
+      timeout: Math.min(60000, remaining()),
+    },
+  );
   // Poll observations only: never repeat a reset or relaunch.
   for (;;) {
     const after = await observe('after');
@@ -111,10 +139,12 @@ export async function resetArtworkSimulator(
       // Spotlight may stay stopped after the reset. Require a response from
       // the replacement simulator UI before allowing the test to launch.
       try {
-        uiAppearance = run('xcrun', ['simctl', 'ui', deviceId, 'appearance'], {
-          encoding: 'utf8',
-          timeout: Math.min(15000, remaining()),
-        }).trim();
+        uiAppearance = (
+          await command('probe-simulator-ui', 'xcrun', ['simctl', 'ui', deviceId, 'appearance'], {
+            encoding: 'utf8',
+            timeout: Math.min(15000, remaining()),
+          })
+        ).trim();
         if (!['light', 'dark'].includes(uiAppearance)) throw new Error('Unexpected simulator appearance: ' + uiAppearance);
       } catch (error) {
         if (error?.code !== 'ETIMEDOUT') throw error;
@@ -136,12 +166,22 @@ export async function resetArtworkSimulator(
   }
 }
 
-export async function prepareArtworkApp({ device, setup, waitForReady, run }) {
+// Detox bounds simctl launch at 120s. Allow the app to finish its readiness
+// handshake after simctl returns, within one deadline and without relaunching.
+export const iosLaunchReadyTimeoutMs = 150000;
+
+export function resetIosFixture(setup, run, deviceId, trace) {
+  // Keep child commands inside the reset budget. Give the trace time to record
+  // the underlying command or readiness error before the outer watchdog fires.
+  return setup('reset-keychain-and-notifications', () => resetArtworkSimulator(run, deviceId, { budgetMs: 180000, trace }), 185000);
+}
+
+export async function prepareArtworkApp({ device, setup, waitForReady, run, resetRun = run, trace }) {
   await setup('terminate-before-reset', () => device.terminateApp());
   await setup('uninstall-before-reset', () => device.uninstallApp());
   await setup('install-clean-app', () => device.installApp());
-  const reset = await setup('reset-keychain-and-notifications', () => resetArtworkSimulator(run, device.id), 120000);
-  await setup('launch-clean-app', () => device.launchApp({ newInstance: false }));
+  const reset = await resetIosFixture(setup, resetRun, device.id, trace);
+  await setup('launch-clean-app', () => device.launchApp({ newInstance: false }), iosLaunchReadyTimeoutMs);
   await setup('initial-wallet-list', waitForReady);
   const appearance = await setup('dark-appearance', () => setSimulatorAppearance(run, device.id, 'dark'));
   await setup('wallet-list-after-appearance', waitForReady);

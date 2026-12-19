@@ -38,7 +38,8 @@ test('iOS launches once only after the real readiness helper observes replacemen
     launchArgs: { detoxEnableSynchronization: 0 },
   });
   expect(f.device.clearKeychain).not.toHaveBeenCalled();
-  expect(f.setup.mock.calls.find(([name]) => name === 'reset-keychain-and-notifications')[2]).toBe(120000);
+  expect(f.setup.mock.calls.find(([name]) => name === 'launch-clean-app')[2]).toBe(150000);
+  expect(f.setup.mock.calls.find(([name]) => name === 'reset-keychain-and-notifications')[2]).toBe(185000);
 });
 
 test('old reset-plus-delete/permissions launch races the shell before readiness is observed', async () => {
@@ -65,11 +66,25 @@ test('malformed process evidence prevents launch and does not reset again', asyn
 
 test('reset failure cannot reach launch', async () => {
   const f = fixture();
+  const trace = jest.fn();
   f.run.mockImplementation(command => {
     if (command === 'applesimutils') throw new Error('reset failed');
     return 'PID Status Label\n100 0 com.apple.SpringBoard\n';
   });
-  await expect(prepareTlsApp(f)).rejects.toThrow('reset failed');
+  await expect(prepareTlsApp({ ...f, trace })).rejects.toThrow('reset failed');
+  expect(trace).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: 'simulator-services-before',
+      springboard: 100,
+    }),
+  );
+  expect(trace).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      name: 'clear-keychain-and-set-permissions',
+      status: 'failed',
+      error: 'reset failed',
+    }),
+  );
   expect(f.device.launchApp).not.toHaveBeenCalled();
 });
 

@@ -1,6 +1,6 @@
 import Foundation
 
-enum SeparationHTTPFailure: Error { case invalidRequest, invalidReply, unavailable, canceled, timedOut }
+enum SeparationHTTPFailure: Error { case invalidRequest, invalidReply, unavailable, canceled, timedOut, transientHTTP }
 struct SeparationHTTPResult { let url: String; let body: String; let serverTime: TimeInterval }
 
 // A dedicated foreground session: no LND, credentials, cookies, caches or generic URL access.
@@ -65,6 +65,7 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
             || matches(#"^/block/[0-9a-f]{64}$"#) { return 16384 }
         guard evidence else { throw SeparationHTTPFailure.invalidRequest }
         if matches(#"^/block/[0-9a-f]{64}/header$"#) { return 160 }
+        if matches(#"^/block/[0-9a-f]{64}/txid/0$"#) { return 64 }
         if matches(#"^/tx/[0-9a-f]{64}/hex$"#) { return 2_000_000 }
         if matches(#"^/tx/[0-9a-f]{64}/merkle-proof$"#) { return 16384 }
         if matches(#"^/tx/[0-9a-f]{64}/outspend/(0|[1-9][0-9]{0,9})$"#),
@@ -179,7 +180,11 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         }
         lock.unlock()
         completionHandler(valid ? .allow : .cancel)
-        if !valid { finish(dataTask, error: SeparationHTTPFailure.invalidReply) }
+        if !valid {
+            let status = http?.statusCode ?? 0
+            let transient = http?.url == pending?.url && (status == 429 || (500...599).contains(status))
+            finish(dataTask, error: transient ? SeparationHTTPFailure.transientHTTP : SeparationHTTPFailure.invalidReply)
+        }
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()

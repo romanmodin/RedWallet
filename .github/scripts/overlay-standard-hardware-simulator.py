@@ -52,7 +52,9 @@ def main():
             changed = changed.replace(before, after)
         contents[filename] = (original, changed)
     tracked_transport = [
-        "class/xbt/standard-hardware.ts", "class/xbt/standard-hardware-platform.ios.ts",
+        "class/wallets/watch-only-wallet.ts", "screen/send/SendDetails.tsx",
+        "screen/wallets/WalletDetails.tsx", "tests/e2e/standard-hardware-native.spec.ts",
+        "tests/native/standard-hardware-fixture.ts", "class/xbt/standard-hardware.ts", "class/xbt/standard-hardware-platform.ios.ts",
         "class/xbt/separation-http.native.ts", "class/xbt/separation-http-policy.ts",
         "class/xbt/separation-service.ts", "ios/BlueWallet.xcodeproj/project.pbxproj",
         "blue_modules/redwallet-separation-http/ios/SeparationHTTPTransport.swift",
