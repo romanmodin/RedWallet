@@ -8,20 +8,20 @@ import subprocess
 import tempfile
 
 REPO = 'romanmodin/RedWallet'
-PUBLIC = 'a4776ce60fc6adbe2918fa260e927c5bf2eae137'
-ORCHESTRATION = '3a13b05087aaf684a441741c0f296c4b072d80ed'
+PUBLIC = '83d4760a1f6ab1aebf2266bbfd847d2f13f0d073'
+ORCHESTRATION = 'aa73b7fdffd7c542c35a830e2ffaf01fdf1acf14'
 # This historical combined run predates linked signing and upload receipts.
 LEGACY_RUN = '43379269059'
-SIGNING_RUN = '50464340601'
-UPLOAD_RUN = '50468816817'
+SIGNING_RUN = '50546923664'
+UPLOAD_RUN = '50552785303'
 SIGNING_ATTEMPT = 1
 UPLOAD_ATTEMPT = 1
 GATE_RUNS = {
-    'CI_RUN_ID': '50367428040',
-    'IOS_RUN_ID': '50367428025',
-    'FUNDED_IOS_RUN_ID': '50416962956',
-    'LND_IOS_RUN_ID': '50416810802',
-    'HARDWARE_IOS_RUN_ID': '50416887055',
+    'CI_RUN_ID': '50510300972',
+    'IOS_RUN_ID': '50510300987',
+    'FUNDED_IOS_RUN_ID': '50510730869',
+    'LND_IOS_RUN_ID': '50510301003',
+    'HARDWARE_IOS_RUN_ID': '50510660204',
 }
 RELEASE_WORKFLOW = '.github/workflows/build-ios-approved-source.yml'
 gates = runpy.run_path(str(Path(__file__).with_name('verify-ios-release-gates.py')))
@@ -111,11 +111,11 @@ def main():
     expected = {
         'lightningNetwork': 'mainnet',
         'keystoneScope': 'internal-testing',
-        'ipaSha256': '565a4c97989dc007ea50d772a54dc5ec6a5f00c6a0acfc128dc51a6da4cf201e',
+        'ipaSha256': '50d760da8be9b8a530ecf1a686e24d2f61b2411325ce00e638dbee754912d99c',
         'publicSourceCommit': PUBLIC,
         'sourceCommit': PUBLIC,
         'orchestrationCommit': ORCHESTRATION,
-        'productionTreeSha256': 'd8469a23766394851cb5845ec7c13ea3f132cda533fadaf6eeedd3f587be1d7d',
+        'productionTreeSha256': 'b85f0fd3d83d7d60ff0cd2c2de51464a7eeb069a6b69bd248696f2c0d70c8356',
         'productionPathCount': 1189,
         'signatureVerification': 'passed',
         'sourceMappingVerification': 'passed',
@@ -127,7 +127,7 @@ def main():
     bundles = receipt['bundles']
     if len(bundles) != 2 or {b['bundleId'] for b in bundles} != {'com.romanmodin.redwallet', 'com.romanmodin.redwallet.Stickers'}:
         raise ValueError('Unexpected app or extension')
-    if any(b['version'] != '8.0.1' or b['build'] != '1797668530' or b['architectures'] != ['arm64'] for b in bundles):
+    if any(b['version'] != '8.0.1' or b['build'] != '1797718938' or b['architectures'] != ['arm64'] for b in bundles):
         raise ValueError('Wrong iPhone package')
     print('PASS: uploaded IPA, exact production source, and completed iOS/software gates verified')
 
