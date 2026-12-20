@@ -1,3 +1,3 @@
-Internal Keystone protected-send diagnostic beta: clearer, privacy-safe explanations for inactive iOS app state and native proof-request refusals. Signature validation, transaction binding, replay checks and retry policy are unchanged.
+Internal Keystone protected-send foreground correction: waits for the iOS foreground authorization transition and rejects inactive or stale review state before proof work. Existing signature validation, transaction binding, replay checks and single-send safeguards remain intact.
 
-Exact-source simulator and isolated native qualification passed. The physical iPhone failure is not yet confirmed fixed. Use an unfunded test wallet to check the diagnostic flow; no real funds needed.
+Exact-source simulator and isolated native regtest qualification passed. The physical iPhone result still needs confirmation. Please use an isolated test wallet or a diagnostic test without real funds; do not broadcast real-money transactions to test this fix.
