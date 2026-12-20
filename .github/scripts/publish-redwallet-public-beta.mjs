@@ -4,15 +4,15 @@ import { makeToken } from "./inspect-ios-store.mjs";
 
 export const RELEASE = Object.freeze({
   app: "6817118871", bundle: "com.romanmodin.redwallet",
-  version: "8.0.1", build: "1797401815",
-  appleBuild: "507b5132-5221-47c6-9d4b-d2268f8de12f",
+  version: "8.0.1", build: "1797711336",
+  appleBuild: "9f527051-7642-4826-9cd6-32375d0baed7",
   group: "463ff340-3283-4f17-949d-39c7aa929da2",
   groupName: "RedWallet Early Testers",
   publicLink: "https://testflight.apple.com/join/UuExh5RP",
-  source: "377caa45040efe5373dae395d2d5f11018525c82",
-  orchestration: "1f61dd5949fe32f67052320a894092bb123e0ee9",
-  uploadRun: "49741256585",
-  ipa: "5ed3e9756a5c2c10e09c588433cc6a1a9a82aacc51568f0fc4a2c6115d84a1f6"
+  source: "758f56275df560d71a8e986d9381e4a7b58c8dc2",
+  orchestration: "03f1b3d78c704368901f242e3dd91a9eac96159b",
+  uploadRun: "50540402614",
+  ipa: "c7e21e0aa17653dec09d8fd3549f5322c8d16b305e6067edd192941d9d7f638f"
 });
 const buildPath = "/v1/builds/" + RELEASE.appleBuild;
 const appGroupsPath = "/v1/apps/" + RELEASE.app + "/betaGroups";
