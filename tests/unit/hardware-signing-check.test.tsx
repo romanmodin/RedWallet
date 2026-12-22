@@ -209,3 +209,21 @@ test('device refusal is explicitly operator-reported, hides the QR, and invalida
   act(() => receiveValid(psbt.toBase64()));
   expect(view.getByTestId('HardwareCheckPassed')).toBeTruthy();
 });
+
+test('operator can report device refusal after an invalid response without accepting a delayed signature', async () => {
+  const view = await prepare();
+  const signed = sign(view);
+  const receive = await scan(view, 'HardwareCheckScanSignature');
+  act(() => receive('invalid response'));
+  expect(view.getByTestId('HardwareCheckFailed')).toBeTruthy();
+  expect(view.getByTestId('EncodedTestQR')).toBeTruthy();
+  fireEvent.press(view.getByTestId('HardwareCheckReportDeviceRefusal'));
+  expect(view.getByTestId('HardwareCheckDeviceRefused')).toBeTruthy();
+  expect(view.queryByTestId('HardwareCheckFailed')).toBeNull();
+  expect(view.queryByTestId('EncodedTestQR')).toBeNull();
+  expect(view.queryByTestId('HardwareCheckScanSignature')).toBeNull();
+  expect(view.queryByTestId('HardwareCheckReportDeviceRefusal')).toBeNull();
+  act(() => receive(signed.toBase64()));
+  expect(view.getByTestId('HardwareCheckDeviceRefused')).toBeTruthy();
+  expect(view.queryByTestId('HardwareCheckPassed')).toBeNull();
+});

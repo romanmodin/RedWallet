@@ -74,7 +74,7 @@ const HardwareSigningCheck = () => {
   };
 
   const reportDeviceRefusal = () => {
-    if (!check || !showRequest || busy || result) return;
+    if (!check || !showRequest || busy || result === 'passed' || result === 'device-refused') return;
     lifetime.current.generation++;
     pendingPermission.current = null;
     setResult('device-refused');
@@ -219,7 +219,7 @@ const HardwareSigningCheck = () => {
                 />
               )}
               <BlueSpacing20 />
-              {!result && (
+              {result !== 'passed' && result !== 'device-refused' && (
                 <Button
                   title={loc.hardware_check.report_refusal}
                   testID="HardwareCheckReportDeviceRefusal"
