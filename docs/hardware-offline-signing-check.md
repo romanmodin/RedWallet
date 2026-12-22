@@ -53,16 +53,16 @@ Repeat with Keystone and OneKey separately where their firmware supports the req
 Open **Settings → Tools → Hardware signing check**.
 
 1. Choose **Scan public account** and scan the device's public Native SegWit account export, such as the Keystone Sparrow export. A local public-account JSON file is also accepted. No wallet is imported and no seed is requested.
-2. Review the fingerprint/path and virtual amounts: recipient 40,000 sats, change 59,000 sats, fee 1,000 sats. Choose **Show test QR**.
-3. Scan the request with the hardware device. Review its display and approve only this offline fixture. Stop if the device refuses; do not weaken device settings.
+2. Review the fingerprint/path and virtual amounts: recipient 40,000 sats, change 59,000 sats, fee 1,000 sats. Choose **Basic offline test** (the existing three-input fixture) or **Payment-shaped offline test** (mixed origins, witness-serialized invalid parents, nonzero prevout indexes and different sequence values). Both have the same virtual amounts and cannot spend funds. Choose **Show test QR**.
+3. Scan the request with the hardware device. Review its display and approve only this offline fixture. If the device refuses, stop and select **Device refused to sign**. This records only an operator-reported outcome in memory, not firmware telemetry. Do not weaken device settings.
 4. Choose **Scan signed response** and scan the returned QR or import the signed PSBT.
-5. **Offline signature verified** appears only after the shared verifier reconstructs the original request and checks the exact transaction, expected key and signature. **Start over** invalidates earlier callbacks and removes the request.
+5. **Verified all 3 test signatures** appears only after the shared verifier reconstructs the original request and checks the exact transaction, expected key and signature. **Start over** invalidates earlier callbacks and removes the request.
 
 The screen has no broadcast action, payment route, wallet-store import or network client. Public account and test state remain in memory; the check writes nothing to persistent storage. Leaving invalidates outstanding permission requests and scanner callbacks. It does not enable standard hardware payments or change the release switch.
 
 ## Security review of the in-app check
 
-- Mobile and CLI share the deterministic fixture and verifier. Mobile SHA256 uses the existing hash library; request bytes and verification rules are unchanged.
+- Mobile and CLI share the deterministic fixture and verifier. Mobile SHA256 uses the existing hash library; the existing single/basic fixture bytes and verification rules are unchanged. The payment-shaped variant remains deliberately invalid funded and must return its exact signed PSBT.
 - Only bounded public-account metadata is accepted. Multi-account results must contain exactly one matching mainnet BIP84 account; ambiguous, private, wrong-network and malformed inputs are rejected.
 - The original account controls reconstruction. Returned data cannot redefine recipient, amount, fee, change, input or signing key. Non-ALL, unsigned and mismatched signatures fail.
 - Completion is bound to the current operation. Reset/unmount and duplicate callbacks cannot mark another check successful. Errors do not echo scanned material.

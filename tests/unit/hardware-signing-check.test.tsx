@@ -182,3 +182,48 @@ test('parses the real scanner export schema and rejects ambiguity, private or ov
     expect(() => parseHardwareCheckAccount(value)).toThrow();
   }
 });
+
+test('device refusal is explicitly operator-reported, hides the QR, and invalidates late scanner callbacks', async () => {
+  const view = await prepare();
+  const signed = sign(view);
+  const receive = await scan(view, 'HardwareCheckScanSignature');
+  fireEvent.press(view.getByTestId('HardwareCheckReportDeviceRefusal'));
+  expect(view.getByTestId('HardwareCheckDeviceRefused')).toBeTruthy();
+  expect(view.queryByTestId('EncodedTestQR')).toBeNull();
+  expect(view.queryByTestId('HardwareCheckScanSignature')).toBeNull();
+  act(() => receive(signed.toBase64()));
+  expect(view.queryByTestId('HardwareCheckPassed')).toBeNull();
+  fireEvent.press(view.getByTestId('HardwareCheckSwitchMode'));
+  expect(view.queryByTestId('HardwareCheckDeviceRefused')).toBeNull();
+  expect(view.queryByTestId('EncodedTestQR')).toBeNull();
+  fireEvent.press(view.getByTestId('HardwareCheckShowRequest'));
+  const psbt = bitcoin.Psbt.fromHex(view.getByTestId('EncodedTestQR').props.value);
+  expect(psbt.toHex()).toBe(createHardwareSigningFixture(account, 'payment-like').request.toHex());
+  const receiveNew = await scan(view, 'HardwareCheckScanSignature');
+  act(() => receiveNew(signed.toBase64()));
+  expect(view.getByTestId('HardwareCheckFailed')).toBeTruthy();
+  psbt.signInput(0, node.derive(0).derive(2));
+  psbt.signInput(1, node.derive(1).derive(3));
+  psbt.signInput(2, node.derive(0).derive(4));
+  const receiveValid = await scan(view, 'HardwareCheckScanSignature');
+  act(() => receiveValid(psbt.toBase64()));
+  expect(view.getByTestId('HardwareCheckPassed')).toBeTruthy();
+});
+
+test('operator can report device refusal after an invalid response without accepting a delayed signature', async () => {
+  const view = await prepare();
+  const signed = sign(view);
+  const receive = await scan(view, 'HardwareCheckScanSignature');
+  act(() => receive('invalid response'));
+  expect(view.getByTestId('HardwareCheckFailed')).toBeTruthy();
+  expect(view.getByTestId('EncodedTestQR')).toBeTruthy();
+  fireEvent.press(view.getByTestId('HardwareCheckReportDeviceRefusal'));
+  expect(view.getByTestId('HardwareCheckDeviceRefused')).toBeTruthy();
+  expect(view.queryByTestId('HardwareCheckFailed')).toBeNull();
+  expect(view.queryByTestId('EncodedTestQR')).toBeNull();
+  expect(view.queryByTestId('HardwareCheckScanSignature')).toBeNull();
+  expect(view.queryByTestId('HardwareCheckReportDeviceRefusal')).toBeNull();
+  act(() => receive(signed.toBase64()));
+  expect(view.getByTestId('HardwareCheckDeviceRefused')).toBeTruthy();
+  expect(view.queryByTestId('HardwareCheckPassed')).toBeNull();
+});
