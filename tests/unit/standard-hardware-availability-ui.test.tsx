@@ -149,6 +149,7 @@ test.each([
     const settings = render(<WalletDetails />);
     expect(!!settings.queryByText(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE)).toBe(blocked);
     expect(!!settings.queryByTestId('XbtExternalSignerSwitch')).toBe(!blocked);
+    expect(!!settings.queryByText('Use with Hardware/Cold Wallet')).toBe(!blocked);
     expect(wallet.getHardwareSigningMode()).toBe(mode);
   },
 );

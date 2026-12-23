@@ -720,7 +720,7 @@ const WalletDetails: React.FC = () => {
               )}
               {wallet instanceof WatchOnlyWallet && wallet.isXbtSigningCompatible() && !standardHardwareUnavailable && (
                 <SettingsListItem
-                  title={`${loc.wallets.details_use_with_hardware_wallet} (XBT ${hardwareMode === 'standard' ? 'Standard' : 'Unified'})`}
+                  title={loc.wallets.details_use_with_hardware_wallet}
                   switch={{
                     value: externalSignerEnabled,
                     testID: 'XbtExternalSignerSwitch',
