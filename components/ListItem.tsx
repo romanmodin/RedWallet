@@ -25,6 +25,7 @@ export interface ListItemProps {
   containerStyle?: StyleProp<ViewStyle>;
   noFeedback?: boolean;
   bottomDivider?: boolean;
+  compact?: boolean;
   testID?: string;
   switchTestID?: string;
   onPress?: () => void;
@@ -51,6 +52,7 @@ const ListItem: React.FC<ListItemProps> = React.memo(
     containerStyle,
     noFeedback = false,
     bottomDivider = true,
+    compact = false,
     testID,
     switchTestID,
     onPress,
@@ -76,9 +78,9 @@ const ListItem: React.FC<ListItemProps> = React.memo(
     const isRtl = direction === 'rtl';
     const contentRowStyle = useMemo(
       () => ({
-        paddingVertical: Math.round(12 * fontScale),
+        paddingVertical: Math.round((compact ? 6 : 12) * fontScale),
       }),
-      [fontScale],
+      [compact, fontScale],
     );
     const stylesHook = StyleSheet.create({
       title: {
@@ -96,8 +98,8 @@ const ListItem: React.FC<ListItemProps> = React.memo(
         writingDirection: direction,
         color: colors.alternativeTextColor,
         fontWeight: '400',
-        paddingVertical: switchProps ? 8 : 0,
-        lineHeight: Math.round(20 * fontScale),
+        paddingVertical: switchProps && !compact ? 8 : 0,
+        lineHeight: Math.round((compact ? 16 : 20) * fontScale),
         fontSize: 14,
         marginTop: 2,
       },

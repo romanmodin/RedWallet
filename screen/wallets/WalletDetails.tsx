@@ -792,17 +792,21 @@ const WalletDetails: React.FC = () => {
                     <SettingsListItem
                       title={loc.wallets.details_signing_standard}
                       subtitle={loc.wallets.details_signing_standard_hint}
+                      subtitleStyle={styles.signingModeDescription}
+                      compact
                       switch={{
                         value: standardSelected,
                         testID: 'XbtStandardHardwareSwitch',
                         disabled: savingMode,
                         onValueChange: changeStandardMode,
                       }}
-                      bottomDivider
+                      bottomDivider={false}
                     />
                     <SettingsListItem
                       title={loc.wallets.details_signing_unified}
                       subtitle={loc.wallets.details_signing_unified_hint}
+                      subtitleStyle={styles.signingModeDescription}
+                      compact
                       switch={{
                         value: !standardSelected,
                         testID: 'XbtUnifiedHardwareSwitch',
@@ -1075,6 +1079,9 @@ const styles = StyleSheet.create({
   },
   pressablePressed: {
     opacity: 0.75,
+  },
+  signingModeDescription: {
+    fontSize: 12,
   },
   optionsSubheader: {
     paddingTop: 8,
