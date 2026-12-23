@@ -168,7 +168,7 @@ test('Standard and Unified stay complementary after confirmation, cancellation a
   const checkMode = (standard: boolean) => {
     const first = view.getByTestId('XbtStandardHardwareSwitch');
     const second = view.getByTestId('XbtUnifiedHardwareSwitch');
-    expect(view.getByText('Signing mode')).toBeTruthy();
+    expect(view.getByText('Signing mode used by this cold wallet')).toBeTruthy();
     expect(first.props.accessibilityLabel).toBe('Standard');
     expect(second.props.accessibilityLabel).toBe('Unified');
     expect(first.props.accessibilityHint).toBe(loc.wallets.details_signing_standard_hint);

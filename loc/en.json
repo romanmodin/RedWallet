@@ -476,7 +476,7 @@
     "clear_search": "Clear search",
     "details_type": "Type",
     "details_use_with_hardware_wallet": "Use with Hardware/Cold Wallet",
-    "details_signing_mode": "Signing mode",
+    "details_signing_mode": "Signing mode used by this cold wallet",
     "details_signing_standard": "Standard",
     "details_signing_unified": "Unified",
     "details_signing_standard_hint": "Requires Native SegWit and verified coin separation.",
