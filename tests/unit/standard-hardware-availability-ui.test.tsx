@@ -197,6 +197,79 @@ test('Standard and Unified stay complementary after confirmation, cancellation a
   expect(mockSave).toHaveBeenCalledTimes(4);
 });
 
+test.each([true, false])('a newer signing mode wins while confirmation is open (answer %s)', async answer => {
+  mockEligible = true;
+  const wallet = savedWallet('unified');
+  const setMode = jest.spyOn(wallet, 'setHardwareSigningMode');
+  const view = render(<WalletDetails />);
+  let finish!: (accepted: boolean) => void;
+  const confirmation = new Promise<boolean>(resolve => {
+    finish = resolve;
+  });
+  jest.mocked(confirm).mockReturnValueOnce(confirmation);
+
+  await act(async () => {
+    fireEvent(view.getByTestId('XbtUnifiedHardwareSwitch'), 'valueChange', false);
+  });
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.disabled).toBe(true);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.disabled).toBe(true);
+  wallet.setHardwareSigningMode('standard');
+  await act(async () => {
+    finish(answer);
+  });
+
+  expect(setMode).toHaveBeenCalledTimes(1);
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.value).toBe(true);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.value).toBe(false);
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.disabled).toBe(false);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.disabled).toBe(false);
+});
+
+test('a stale switch event refreshes the saved mode without reapplying it', async () => {
+  mockEligible = true;
+  const wallet = savedWallet('unified');
+  const view = render(<WalletDetails />);
+  wallet.setHardwareSigningMode('standard');
+  const setMode = jest.spyOn(wallet, 'setHardwareSigningMode');
+  await act(async () => {
+    fireEvent(view.getByTestId('XbtStandardHardwareSwitch'), 'valueChange', true);
+  });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(setMode).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.value).toBe(true);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.value).toBe(false);
+});
+
+test.each([true, false])('failed mode save resyncs both switches and permits retry (intervening change %s)', async changed => {
+  mockEligible = true;
+  const wallet = savedWallet('unified');
+  const setMode = jest.spyOn(wallet, 'setHardwareSigningMode');
+  const view = render(<WalletDetails />);
+  jest.mocked(confirm).mockResolvedValueOnce(true);
+  mockSave.mockImplementationOnce(async () => {
+    if (changed) wallet.setHardwareSigningMode('unified');
+    throw new Error('Could not save synthetic account');
+  });
+  await act(async () => {
+    fireEvent(view.getByTestId('XbtStandardHardwareSwitch'), 'valueChange', true);
+  });
+  expect(mockSave).toHaveBeenCalledWith(false, true);
+  expect(setMode.mock.calls).toEqual([['standard'], ['unified']]);
+  expect(wallet.getHardwareSigningMode()).toBe('unified');
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.value).toBe(false);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.value).toBe(true);
+  jest.mocked(confirm).mockResolvedValueOnce(true);
+  await act(async () => {
+    fireEvent(view.getByTestId('XbtUnifiedHardwareSwitch'), 'valueChange', false);
+  });
+  expect(mockSave).toHaveBeenCalledTimes(2);
+  expect(wallet.getHardwareSigningMode()).toBe('standard');
+  expect(view.getByTestId('XbtStandardHardwareSwitch').props.value).toBe(true);
+  expect(view.getByTestId('XbtUnifiedHardwareSwitch').props.value).toBe(false);
+});
+
 test('a blocked account can explicitly select a different eligible wallet', () => {
   savedWallet('standard');
   const other = savedWallet('unified');

@@ -77,7 +77,13 @@ const WalletDetails: React.FC = () => {
   const standardSelected = hardwareMode === 'standard';
 
   const changeStandardMode = async (enabled: boolean) => {
-    if (!(wallet instanceof WatchOnlyWallet) || modeChangePending.current || enabled === standardSelected) return;
+    if (!(wallet instanceof WatchOnlyWallet) || modeChangePending.current) return;
+    const previous = wallet.getHardwareSigningMode();
+    if (previous !== hardwareMode || enabled === standardSelected) {
+      setHardwareMode(previous);
+      return;
+    }
+    const next = enabled ? 'standard' : 'unified';
     modeChangePending.current = true;
     setSavingMode(true);
     try {
@@ -89,16 +95,17 @@ const WalletDetails: React.FC = () => {
         ))
       )
         return;
-      const previous = wallet.getHardwareSigningMode();
+      // Another screen may have changed the wallet while the confirmation was open.
+      if (wallet.getHardwareSigningMode() !== previous) return;
       try {
-        wallet.setHardwareSigningMode(enabled ? 'standard' : 'unified');
+        wallet.setHardwareSigningMode(next);
         await saveToDisk(false, true);
-        setHardwareMode(wallet.getHardwareSigningMode());
       } catch (error: any) {
-        wallet.setHardwareSigningMode(previous);
+        if (wallet.getHardwareSigningMode() === next) wallet.setHardwareSigningMode(previous);
         presentAlert({ message: error.message });
       }
     } finally {
+      setHardwareMode(wallet.getHardwareSigningMode());
       modeChangePending.current = false;
       setSavingMode(false);
     }
