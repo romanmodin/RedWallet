@@ -16,7 +16,11 @@ real(
       accountPath,
       xpub: master.derivePath(accountPath).neutered().toBase58(),
     };
-    const parents = [createHardwareSigningFixture(account).funding, ...createHardwareSigningFixture(account, 'send').parents];
+    const parents = [
+      createHardwareSigningFixture(account).funding,
+      ...createHardwareSigningFixture(account, 'send').parents,
+      ...createHardwareSigningFixture(account, 'payment-like').parents,
+    ];
     for (const [binary, xbt] of [
       [core!, false],
       [knots!, true],

@@ -272,3 +272,37 @@ describe('phone check with the standard Send signature path', () => {
     expect(() => verify(final.toBase64())).toThrow();
   });
 });
+
+test('payment-shaped offline check binds every input to an invalid parent and verifies all test signatures', () => {
+  const { request, parents, review } = createHardwareSigningFixture(account, 'payment-like');
+  expect(review.paymentQualified).toBe(false);
+  expect(review.inputCount).toBe(3);
+  expect(request.txInputs.map(input => input.sequence)).toEqual([0x80000000, 0x80000000, 0x80000000]);
+  expect(request.txInputs.map(input => input.index)).toEqual([1, 1, 1]);
+  expect(request.data.inputs.map(input => input.bip32Derivation![0].path)).toEqual([
+    accountPath + '/0/2',
+    accountPath + '/1/3',
+    accountPath + '/0/4',
+  ]);
+  parents.forEach((parent, index) => {
+    expect(parent.ins[0].hash).toEqual(parent.ins[1].hash);
+    expect(parent.ins[0].index).toBe(parent.ins[1].index);
+    expect(parent.hasWitnesses()).toBe(true);
+    expect(parent.outs).toHaveLength(2);
+    expect(request.data.inputs[index].nonWitnessUtxo).toEqual(parent.toBuffer());
+    expect(request.data.inputs[index].witnessUtxo).toEqual(parent.outs[1]);
+  });
+  const signedRequest = request.clone();
+  signedRequest.signInput(0, node.derive(0).derive(2));
+  expect(() => verifyHardwareSigningFixture(account, signedRequest.toBuffer(), 'payment-like')).toThrow();
+  signedRequest.signInput(1, node.derive(1).derive(3));
+  signedRequest.signInput(2, node.derive(0).derive(4));
+  expect(verifyHardwareSigningFixture(account, signedRequest.toBuffer(), 'payment-like')).toMatchObject({
+    testOnly: true,
+    paymentQualified: false,
+    verifiedInputs: 3,
+  });
+  expect(() => verifyHardwareSigningFixture(account, signedRequest.toBuffer(), 'send')).toThrow();
+  const raw = signedRequest.clone().finalizeAllInputs().extractTransaction();
+  expect(() => verifyHardwareSigningFixture(account, bytes(raw.toHex()), 'payment-like')).toThrow();
+});

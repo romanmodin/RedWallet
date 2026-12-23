@@ -47,32 +47,45 @@ export function parsePublicAccount(value: unknown): PublicAccount {
   return { fingerprint: account.fingerprint.toLowerCase(), accountPath, xpub };
 }
 
-type FixtureMode = 'single' | 'send';
+export type FixtureMode = 'single' | 'send' | 'payment-like';
 
 export function createHardwareSigningFixture(value: unknown, mode: FixtureMode = 'single') {
+  if (mode !== 'single' && mode !== 'send' && mode !== 'payment-like') throw new Error('Unknown hardware check fixture');
   const account = parsePublicAccount(value);
   const node = bip32.fromBase58(account.xpub);
   const receive = node.derive(0);
   const changeKey = node.derive(1).derive(0).publicKey;
   const fingerprint = Buffer.from(account.fingerprint, 'hex');
-  const inputValues = mode === 'send' ? [40_000n, 35_000n, 25_000n] : [100_000n];
+  const realistic = mode === 'payment-like';
+  const inputValues = mode === 'single' ? [100_000n] : [40_000n, 35_000n, 25_000n];
+  const inputPaths: string[] = [];
   const request = new bitcoin.Psbt().setVersion(2).setLocktime(0);
   const parents = inputValues.map((amount, index) => {
-    const key = receive.derive(index).publicKey;
+    const branch = realistic ? index % 2 : 0;
+    const child = realistic ? index + 2 : index;
+    const key = (branch === 0 ? receive : node.derive(branch)).derive(child).publicKey;
+    const path = account.accountPath + '/' + branch + '/' + child;
+    inputPaths.push(path);
     const parent = new bitcoin.Transaction();
     // Each parent independently violates consensus on both chains.
     const impossibleOutpoint = Buffer.alloc(32, 0x42 + index);
     parent.addInput(impossibleOutpoint, 0);
     parent.addInput(impossibleOutpoint, 0);
-    parent.addOutput(bitcoin.payments.p2wpkh({ pubkey: key }).output!, amount);
+    if (realistic) {
+      // Synthetic witness bytes and an extra output exercise a larger request,
+      // while duplicate inputs still make the entire parent consensus-invalid.
+      for (let i = 0; i < 2; i++) parent.setWitness(i, [Buffer.alloc(72, 0x27), Buffer.alloc(33, 0x22)]);
+      parent.addOutput(bitcoin.payments.p2wpkh({ pubkey: key }).output!, 1_000n);
+    }
+    const vout = parent.addOutput(bitcoin.payments.p2wpkh({ pubkey: key }).output!, amount);
     request.addInput({
       hash: parent.getId(),
-      index: 0,
-      sequence: 0xffffffff,
+      index: vout,
+      sequence: realistic ? 0x80000000 : 0xffffffff,
       nonWitnessUtxo: parent.toBuffer(),
-      witnessUtxo: parent.outs[0],
+      witnessUtxo: parent.outs[vout],
       sighashType: bitcoin.Transaction.SIGHASH_ALL,
-      bip32Derivation: [{ masterFingerprint: fingerprint, path: account.accountPath + '/0/' + index, pubkey: key }],
+      bip32Derivation: [{ masterFingerprint: fingerprint, path, pubkey: key }],
     });
     return parent;
   });
@@ -106,9 +119,7 @@ export function createHardwareSigningFixture(value: unknown, mode: FixtureMode =
     feeSat: '1000',
     recipient: recipient.address!,
     change: change.address!,
-    ...(mode === 'single'
-      ? { inputPath: account.accountPath + '/0/0' }
-      : { inputPaths: parents.map((_, index) => account.accountPath + '/0/' + index) }),
+    ...(mode === 'single' ? { inputPath: account.accountPath + '/0/0' } : { inputPaths }),
     changePath: account.accountPath + '/1/0',
     fingerprint: account.fingerprint,
     unsignedPsbtSha256: sha256(request.toBuffer()),
@@ -136,7 +147,7 @@ export function verifyHardwareSigningFixture(value: unknown, returned: Uint8Arra
     tx = combineStandardHardwareResult(request, signed);
   } else {
     // Only the historical single-input diagnostic accepts a raw final transaction.
-    if (mode === 'send') throw new Error('Scan a signed PSBT for the current transaction.');
+    if (mode !== 'single') throw new Error('Scan a signed PSBT for the current transaction.');
     const raw = bitcoin.Transaction.fromHex(scan.hex);
     const unsigned = raw.clone();
     for (const input of unsigned.ins) input.witness = [];

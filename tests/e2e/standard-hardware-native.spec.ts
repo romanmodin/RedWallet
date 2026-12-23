@@ -563,8 +563,13 @@ suite('Standard hardware iOS qualification', () => {
         step('retrying the unchanged reviewed transaction with restored proof');
         await fixture.reorg(false);
         assert.equal(await fixture.core.rpc('getbestblockhash'), priorTip);
-        await element(by.id('SignedTransactionScroll')).scrollTo('bottom');
-        await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
+        // Alert dismissal is asynchronous on iOS. This same reviewed screen already
+        // showed the Send button before the failure; its short content need not scroll.
+        // Wait for the actual control rather than forcing an invalid scroll gesture.
+        await waitFor(element(by.text(invalidProofMessage))).not.toBeVisible().withTimeout(15000);
+        await waitForId('PsbtWithHardwareWalletBroadcastTransactionButton', 30000);
+        assert.equal(await text('SignedTransactionHex'), hex);
+        assert.deepEqual(fixture.transport.broadcasts, []);
         await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
         await waitForId('SendSuccessDone', 60000);
         assert.deepEqual(fixture.transport.broadcasts, [hex]);
