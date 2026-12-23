@@ -754,8 +754,8 @@ const WalletDetails: React.FC = () => {
                 wallet.type === WatchOnlyWallet.type &&
                 wallet._hdWalletInstance instanceof XbtSegwitBech32Wallet && (
                   <SettingsListItem
-                    title="Standard hardware signing (Keystone)"
-                    subtitle="Native SegWit only · verified coin separation required"
+                    title={loc.wallets.details_keystone_mode}
+                    subtitle={hardwareMode === 'standard' ? loc.wallets.details_keystone_mode_on : loc.wallets.details_keystone_mode_off}
                     switch={{
                       value: hardwareMode === 'standard',
                       testID: 'XbtStandardHardwareSwitch',
