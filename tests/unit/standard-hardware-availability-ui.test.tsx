@@ -150,38 +150,51 @@ test.each([
     expect(!!settings.queryByText(STANDARD_HARDWARE_UNAVAILABLE_MESSAGE)).toBe(blocked);
     expect(!!settings.queryByTestId('XbtExternalSignerSwitch')).toBe(!blocked);
     expect(!!settings.queryByText('Use with Hardware/Cold Wallet')).toBe(!blocked);
+    expect(!!settings.queryByTestId('XbtStandardHardwareSwitch')).toBe(eligible);
+    expect(!!settings.queryByTestId('XbtUnifiedHardwareSwitch')).toBe(eligible);
     expect(wallet.getHardwareSigningMode()).toBe(mode);
   },
 );
 
-test('Keystone Mode describes the saved signing method and follows confirmed changes', async () => {
+test('Standard and Unified stay complementary after confirmation, cancellation and changes from either switch', async () => {
   mockEligible = true;
   const wallet = savedWallet('unified');
   const view = render(<WalletDetails />);
-  const toggle = () => view.getByTestId('XbtStandardHardwareSwitch');
-  const change = async (enabled: boolean) => {
+  const change = async (id: string, enabled: boolean) => {
     await act(async () => {
-      fireEvent(toggle(), 'valueChange', enabled);
+      fireEvent(view.getByTestId(id), 'valueChange', enabled);
     });
   };
   const checkMode = (standard: boolean) => {
-    const description = standard ? loc.wallets.details_keystone_mode_on : loc.wallets.details_keystone_mode_off;
-    expect(view.getByText('Keystone Mode')).toBeTruthy();
-    expect(view.getByText(standard ? /Uses Standard signing/ : /Uses Unified signing/)).toBeTruthy();
-    expect(toggle().props.accessibilityHint).toBe(description);
-    expect(toggle().props.value).toBe(standard);
+    const first = view.getByTestId('XbtStandardHardwareSwitch');
+    const second = view.getByTestId('XbtUnifiedHardwareSwitch');
+    expect(view.getByText('Signing mode')).toBeTruthy();
+    expect(first.props.accessibilityLabel).toBe('Standard');
+    expect(second.props.accessibilityLabel).toBe('Unified');
+    expect(first.props.accessibilityHint).toBe(loc.wallets.details_signing_standard_hint);
+    expect(second.props.accessibilityHint).toBe(loc.wallets.details_signing_unified_hint);
+    expect(first.props.value).toBe(standard);
+    expect(second.props.value).toBe(!standard);
     expect(wallet.getHardwareSigningMode()).toBe(standard ? 'standard' : 'unified');
     expect(view.getByTestId('XbtExternalSignerSwitch').props.value).toBe(true);
   };
   checkMode(false);
   jest.mocked(confirm).mockResolvedValueOnce(false);
-  await change(true);
+  await change('XbtUnifiedHardwareSwitch', false);
+  checkMode(false);
+  expect(mockSave).not.toHaveBeenCalled();
+  jest.mocked(confirm).mockResolvedValueOnce(true);
+  await change('XbtStandardHardwareSwitch', true);
+  checkMode(true);
+  await change('XbtUnifiedHardwareSwitch', true);
   checkMode(false);
   jest.mocked(confirm).mockResolvedValueOnce(true);
-  await change(true);
+  await change('XbtUnifiedHardwareSwitch', false);
   checkMode(true);
-  await change(false);
+  await change('XbtStandardHardwareSwitch', false);
   checkMode(false);
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(mockSave).toHaveBeenCalledTimes(4);
 });
 
 test('a blocked account can explicitly select a different eligible wallet', () => {
