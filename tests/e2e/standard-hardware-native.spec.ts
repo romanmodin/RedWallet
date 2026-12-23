@@ -134,6 +134,7 @@ async function exerciseOneSend(fixture: StandardHardwareNativeFixture, observed:
   await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
   await waitForSwitchValue('XbtExternalSignerSwitch', false);
   await nativeExpect(element(by.id('XbtStandardHardwareSwitch'))).not.toExist();
+  await nativeExpect(element(by.id('XbtUnifiedHardwareSwitch'))).not.toExist();
   observed.freshAccountHardwareSigningOff = true;
   await goBack();
   await startFixtureSend();
@@ -404,12 +405,15 @@ suite('Standard hardware iOS qualification', () => {
         step('checking opt-in cancellation and persistence');
         await openSettings();
         await waitForSwitchValue('XbtStandardHardwareSwitch', false);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', true);
         await tapAfterTransition(() => element(by.id('XbtStandardHardwareSwitch')).tap());
         await confirmDialog('Standard hardware signing', false);
         await waitForSwitchValue('XbtStandardHardwareSwitch', false);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', true);
         await tapAfterTransition(() => element(by.id('XbtStandardHardwareSwitch')).tap());
         await confirmDialog('Standard hardware signing', true);
         await waitForSwitchValue('XbtStandardHardwareSwitch', true);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', false);
         await element(by.id('WalletDetailsScroll')).scrollTo('top');
         await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
         await waitForSwitchValue('XbtExternalSignerSwitch', false);
@@ -422,6 +426,7 @@ suite('Standard hardware iOS qualification', () => {
         await element(by.id('Imported Watch-only')).tap();
         await openSettings();
         await waitForSwitchValue('XbtStandardHardwareSwitch', true);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', false);
         await element(by.id('WalletDetailsScroll')).scrollTo('top');
         await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
         await waitForSwitchValue('XbtExternalSignerSwitch', true);

@@ -72,6 +72,45 @@ const WalletDetails: React.FC = () => {
     wallet instanceof WatchOnlyWallet && wallet.useWithHardwareWalletEnabled(),
   );
   const [hardwareMode, setHardwareMode] = useState(wallet instanceof WatchOnlyWallet ? wallet.getHardwareSigningMode() : 'unified');
+  const modeChangePending = useRef(false);
+  const [savingMode, setSavingMode] = useState(false);
+  const standardSelected = hardwareMode === 'standard';
+
+  const changeStandardMode = async (enabled: boolean) => {
+    if (!(wallet instanceof WatchOnlyWallet) || modeChangePending.current) return;
+    const previous = wallet.getHardwareSigningMode();
+    if (previous !== hardwareMode || enabled === standardSelected) {
+      setHardwareMode(previous);
+      return;
+    }
+    const next = enabled ? 'standard' : 'unified';
+    modeChangePending.current = true;
+    setSavingMode(true);
+    try {
+      if (
+        enabled &&
+        !(await confirm(
+          'Standard hardware signing',
+          'Enable this only for your Keystone. Your device will sign with 0x01. RedWallet traces confirmed Native SegWit funding and change back to Unified funding with a conflicting SHA-256 spend, before signing and again before broadcast. This uses Blockstream and mempool.space over HTTPS and reveals public transaction IDs and your IP to those services. Their agreement is trusted for the current SHA-256 chain; RedWallet does not validate that chain locally. Missing evidence or unavailable services will block sending. Taproot and replacement sends are not supported in this mode.',
+        ))
+      )
+        return;
+      // Another screen may have changed the wallet while the confirmation was open.
+      if (wallet.getHardwareSigningMode() !== previous) return;
+      try {
+        wallet.setHardwareSigningMode(next);
+        await saveToDisk(false, true);
+      } catch (error: any) {
+        if (wallet.getHardwareSigningMode() === next) wallet.setHardwareSigningMode(previous);
+        presentAlert({ message: error.message });
+      }
+    } finally {
+      setHardwareMode(wallet.getHardwareSigningMode());
+      modeChangePending.current = false;
+      setSavingMode(false);
+    }
+  };
+
   const standardHardwareUnavailable = wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable();
   const canUseStandardSignerOnce = wallet instanceof WatchOnlyWallet && wallet.canUseStandardSignerOnce();
   const [isBIP47Enabled, setIsBIP47Enabled] = useState<boolean>(wallet.isBIP47Enabled ? wallet.isBIP47Enabled() : false);
@@ -720,7 +759,7 @@ const WalletDetails: React.FC = () => {
               )}
               {wallet instanceof WatchOnlyWallet && wallet.isXbtSigningCompatible() && !standardHardwareUnavailable && (
                 <SettingsListItem
-                  title={`${loc.wallets.details_use_with_hardware_wallet} (XBT ${hardwareMode === 'standard' ? 'Standard' : 'Unified'})`}
+                  title={loc.wallets.details_use_with_hardware_wallet}
                   switch={{
                     value: externalSignerEnabled,
                     testID: 'XbtExternalSignerSwitch',
@@ -753,34 +792,37 @@ const WalletDetails: React.FC = () => {
                 wallet instanceof WatchOnlyWallet &&
                 wallet.type === WatchOnlyWallet.type &&
                 wallet._hdWalletInstance instanceof XbtSegwitBech32Wallet && (
-                  <SettingsListItem
-                    title="Standard hardware signing (Keystone)"
-                    subtitle="Native SegWit only · verified coin separation required"
-                    switch={{
-                      value: hardwareMode === 'standard',
-                      testID: 'XbtStandardHardwareSwitch',
-                      onValueChange: async (enabled: boolean) => {
-                        if (
-                          enabled &&
-                          !(await confirm(
-                            'Standard hardware signing',
-                            'Enable this only for your Keystone. Your device will sign with 0x01. RedWallet traces confirmed Native SegWit funding and change back to Unified funding with a conflicting SHA-256 spend, before signing and again before broadcast. This uses Blockstream and mempool.space over HTTPS and reveals public transaction IDs and your IP to those services. Their agreement is trusted for the current SHA-256 chain; RedWallet does not validate that chain locally. Missing evidence or unavailable services will block sending. Taproot and replacement sends are not supported in this mode.',
-                          ))
-                        )
-                          return;
-                        const previous = wallet.getHardwareSigningMode();
-                        try {
-                          wallet.setHardwareSigningMode(enabled ? 'standard' : 'unified');
-                          await saveToDisk(false, true);
-                          setHardwareMode(wallet.getHardwareSigningMode());
-                        } catch (error: any) {
-                          wallet.setHardwareSigningMode(previous);
-                          presentAlert({ message: error.message });
-                        }
-                      },
-                    }}
-                    bottomDivider
-                  />
+                  <>
+                    <Text style={[styles.textLabel2, stylesHook.textLabel2, styles.optionsSubheader]}>
+                      {loc.wallets.details_signing_mode}
+                    </Text>
+                    <SettingsListItem
+                      title={loc.wallets.details_signing_standard}
+                      subtitle={loc.wallets.details_signing_standard_hint}
+                      subtitleStyle={styles.signingModeDescription}
+                      compact
+                      switch={{
+                        value: standardSelected,
+                        testID: 'XbtStandardHardwareSwitch',
+                        disabled: savingMode,
+                        onValueChange: changeStandardMode,
+                      }}
+                      bottomDivider={false}
+                    />
+                    <SettingsListItem
+                      title={loc.wallets.details_signing_unified}
+                      subtitle={loc.wallets.details_signing_unified_hint}
+                      subtitleStyle={styles.signingModeDescription}
+                      compact
+                      switch={{
+                        value: !standardSelected,
+                        testID: 'XbtUnifiedHardwareSwitch',
+                        disabled: savingMode,
+                        onValueChange: (enabled: boolean) => changeStandardMode(!enabled),
+                      }}
+                      bottomDivider
+                    />
+                  </>
                 )}
               <Text onPress={exportInternals} style={[styles.textLabel2, stylesHook.textLabel2, styles.optionsSubheader]}>
                 {loc.transactions.list_title}
@@ -1044,6 +1086,9 @@ const styles = StyleSheet.create({
   },
   pressablePressed: {
     opacity: 0.75,
+  },
+  signingModeDescription: {
+    fontSize: 12,
   },
   optionsSubheader: {
     paddingTop: 8,
