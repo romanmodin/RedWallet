@@ -1,5 +1,6 @@
 import { XBT_MAINNET_CHECKPOINT_HEIGHT } from './electrum-checkpoint';
 import { Transaction, crypto, script } from 'bitcoinjs-lib';
+import { SeparationEvidenceError } from './separation-error';
 
 // Bitcoin Core v29.0, src/validation.cpp (BIP34_IMPLIES_BIP30_LIMIT).
 // Earliest reported pre-BIP34 coinbase height prefix in the post-fork range.
@@ -8,14 +9,30 @@ export const SHA256_REWARD_HEIGHT_EXCLUSIVE_LIMIT = 1_983_702;
 /** Supplied by a trusted current BTC chain view separate from the proof source.
  * Production cross-checks two HTTPS explorers; this is not local chain validation.
  */
-export type BtcChainAnchor = { height: number; blockHash: string; tipHeight: number; txCount: number };
-export type ConflictProof = { rawTransaction: string; header: string; position: number; merkle: string[] };
+export type BtcChainAnchor = {
+  height: number;
+  blockHash: string;
+  tipHeight: number;
+  txCount: number;
+};
+export type ConflictProof = {
+  rawTransaction: string;
+  header: string;
+  position: number;
+  merkle: string[];
+};
 const HASH = /^[0-9a-f]{64}$/i;
 const fail = (): never => {
   throw new Error('Coin separation proof is invalid or insufficiently confirmed');
 };
 
-export function verifyTransactionMerklePath(included: Transaction, count: number, position: number, merkle: readonly string[], root: Uint8Array): void {
+export function verifyTransactionMerklePath(
+  included: Transaction,
+  count: number,
+  position: number,
+  merkle: readonly string[],
+  root: Uint8Array,
+): void {
   if (
     !Number.isSafeInteger(count) ||
     count < 1 ||
@@ -26,7 +43,8 @@ export function verifyTransactionMerklePath(included: Transaction, count: number
     !Array.isArray(merkle) ||
     merkle.length !== Math.ceil(Math.log2(count)) ||
     merkle.some(hash => !HASH.test(hash))
-  ) fail();
+  )
+    fail();
   if (included.byteLength(false) === 64) fail();
   let hash = Buffer.from(included.getHash());
   let width = count;
@@ -112,6 +130,7 @@ export function verifyMinedAncestry(
     } else if (tx.getId() !== selected.txid || !tx.outs[selected.vout]) fail();
     child = tx;
   }
-  if (!child || !rewardAtHeight(child, anchor.height) || child.getId() === canonical.getId()) return fail();
+  if (!child || !rewardAtHeight(child, anchor.height)) return fail();
+  if (child.getId() === canonical.getId()) throw new SeparationEvidenceError('NEGATIVE_PROOF');
   return child;
 }

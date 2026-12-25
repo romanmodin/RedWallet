@@ -1,6 +1,6 @@
 import Foundation
 
-enum SeparationHTTPFailure: Error { case invalidRequest, invalidReply, unavailable, canceled, timedOut }
+enum SeparationHTTPFailure: Error { case invalidRequest, invalidReply, unavailable, canceled, timedOut, transientHTTP }
 struct SeparationHTTPResult { let url: String; let body: String; let serverTime: TimeInterval }
 
 // A dedicated foreground session: no LND, credentials, cookies, caches or generic URL access.
@@ -180,7 +180,11 @@ final class SeparationHTTPTransport: NSObject, URLSessionDataDelegate, @unchecke
         }
         lock.unlock()
         completionHandler(valid ? .allow : .cancel)
-        if !valid { finish(dataTask, error: SeparationHTTPFailure.invalidReply) }
+        if !valid {
+            let status = http?.statusCode ?? 0
+            let transient = http?.url == pending?.url && (status == 429 || (500...599).contains(status))
+            finish(dataTask, error: transient ? SeparationHTTPFailure.transientHTTP : SeparationHTTPFailure.invalidReply)
+        }
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()

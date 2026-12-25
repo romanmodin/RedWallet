@@ -42,8 +42,16 @@ import { eventually } from '../native/knots-fulcrum-harness';
 const enabled = process.env.REDWALLET_STANDARD_NATIVE === '1';
 const suite = enabled ? describe : describe.skip;
 const standardScope = process.env.REDWALLET_SIGNING_SCOPE === 'standard';
+const publicProtected = process.env.REDWALLET_PUBLIC_PROTECTED_HARDWARE === 'enabled';
 const artifacts = path.resolve('artifacts/standard-hardware-native');
 const step = (label: string) => console.info('[standard-native] ' + label);
+// Keep the expected diagnostics independent of the production error class.
+const invalidProofMessage =
+  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked. Stage: EVIDENCE_CHECK.';
+const invalidResponseMessage =
+  'Coin separation could not be verified [INVALID_PROOF]: coin separation evidence is invalid. Standard signing is blocked. Stage: EXPLORER_RESPONSE.';
+const deadlineMessage =
+  'Coin separation could not be verified [DEADLINE]: the evidence request was canceled or the search exceeded its time limit. Standard signing is blocked.';
 const hostField = (value = XBT_ELECTRUM_PRESETS[0].host) =>
   element(by.type('RCTUITextField').and((by as typeof by & { value(text: string): ReturnType<typeof by.id> }).value(value)));
 async function visible(id: string, scroll: string) {
@@ -126,7 +134,16 @@ async function exerciseOneSend(fixture: StandardHardwareNativeFixture, observed:
   await element(by.id('WalletDetails')).tap();
   await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
   await waitForSwitchValue('XbtExternalSignerSwitch', false);
-  await nativeExpect(element(by.id('XbtStandardHardwareSwitch'))).not.toExist();
+  if (publicProtected) {
+    await visible('XbtStandardHardwareSwitch', 'WalletDetailsScroll');
+    await waitForSwitchValue('XbtStandardHardwareSwitch', false);
+    await visible('XbtUnifiedHardwareSwitch', 'WalletDetailsScroll');
+    await waitForSwitchValue('XbtUnifiedHardwareSwitch', true);
+    observed.defaultUnifiedSwitchesVerified = true;
+  } else {
+    await nativeExpect(element(by.id('XbtStandardHardwareSwitch'))).not.toExist();
+    await nativeExpect(element(by.id('XbtUnifiedHardwareSwitch'))).not.toExist();
+  }
   observed.freshAccountHardwareSigningOff = true;
   await goBack();
   await startFixtureSend();
@@ -289,10 +306,7 @@ async function exerciseOfflineTool(fixture: StandardHardwareNativeFixture, obser
 }
 
 suite('Standard hardware iOS qualification', () => {
-  const caseName = standardScope
-    ? 'returns one ordinary Keystone signature and restores Unified protection on the next send'
-    : 'preserves watch-only origin, requires separation, and rechecks before one native TLS broadcast';
-  const qualify = async () => {
+  const qualify = async (oneSendOnly: boolean) => {
     assert.equal(device.getPlatform(), 'ios');
     const bin = process.env.REDWALLET_BACKEND_BIN;
     assert(bin && path.isAbsolute(bin), 'Explicit disposable backend directory required');
@@ -320,7 +334,10 @@ suite('Standard hardware iOS qualification', () => {
         const built = (key: string) =>
           execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Info.plist')], { encoding: 'utf8' }).trim();
         observed.installedScope = built('RedWalletKeystoneScope');
+        observed.installedPublicProtectedHardware = built('RedWalletPublicProtectedHardware');
         observed.installedSource = built('RedWalletQualificationSource');
+        assert.equal(observed.installedPublicProtectedHardware, publicProtected ? 'enabled' : 'disabled');
+        assert(!publicProtected || standardScope, 'Public protected qualification requires standard distribution');
         assert.equal(observed.installedScope, standardScope ? 'standard' : 'internal-testing');
         assert.equal(observed.installedSource, execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
         step('configuring real native TLS');
@@ -328,7 +345,7 @@ suite('Standard hardware iOS qualification', () => {
         await element(by.id('SettingsButton')).tap();
         await sleep(12000);
         await waitForId('SettingsRoot');
-        if (!standardScope) await exerciseOfflineTool(fixture, observed);
+        if (!oneSendOnly) await exerciseOfflineTool(fixture, observed);
         await visible('NetworkSettings', 'SettingsRoot');
         await element(by.id('NetworkSettings')).tap();
         await waitForId('ElectrumSettings');
@@ -390,19 +407,24 @@ suite('Standard hardware iOS qualification', () => {
         assert((fixture.transport.counts['blockchain.scripthash.get_history'] || 0) > 0);
         assert(fixture.transport.tlsConnections > 0);
 
-        if (standardScope) {
+        if (oneSendOnly) {
           await exerciseOneSend(fixture, observed);
           return;
         }
         step('checking opt-in cancellation and persistence');
         await openSettings();
         await waitForSwitchValue('XbtStandardHardwareSwitch', false);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', true);
         await tapAfterTransition(() => element(by.id('XbtStandardHardwareSwitch')).tap());
         await confirmDialog('Standard hardware signing', false);
         await waitForSwitchValue('XbtStandardHardwareSwitch', false);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', true);
+        observed.standardOptInCancellationVerified = true;
         await tapAfterTransition(() => element(by.id('XbtStandardHardwareSwitch')).tap());
         await confirmDialog('Standard hardware signing', true);
         await waitForSwitchValue('XbtStandardHardwareSwitch', true);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', false);
+        observed.mutuallyExclusiveSwitchesVerified = true;
         await element(by.id('WalletDetailsScroll')).scrollTo('top');
         await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
         await waitForSwitchValue('XbtExternalSignerSwitch', false);
@@ -415,15 +437,17 @@ suite('Standard hardware iOS qualification', () => {
         await element(by.id('Imported Watch-only')).tap();
         await openSettings();
         await waitForSwitchValue('XbtStandardHardwareSwitch', true);
+        await waitForSwitchValue('XbtUnifiedHardwareSwitch', false);
         await element(by.id('WalletDetailsScroll')).scrollTo('top');
         await visible('XbtExternalSignerSwitch', 'WalletDetailsScroll');
         await waitForSwitchValue('XbtExternalSignerSwitch', true);
+        observed.standardOptInPersistedAfterRelaunch = true;
         await goBack();
 
         step('blocking PSBT without conflicting spend proof');
         await startFixtureSend();
         await prepare();
-        await waitForText('Coin separation could not be verified. Standard signing is blocked.', 60000);
+        await waitForText(invalidProofMessage, 60000);
         assert.equal(await dismissAlertByText('OK', 15000, false), true);
         await nativeExpect(element(by.id('PSBTHex'))).not.toExist();
         assert.deepEqual(fixture.transport.broadcasts, []);
@@ -470,21 +494,10 @@ suite('Standard hardware iOS qualification', () => {
           const beforeFault = fixture.faultResponses[mode];
           const started = Date.now();
           await prepare();
-          // The JS 8s abort starts before native admission. Either deadline may
-          // win; both must block. Redirect/size faults must report failure.
-          const messages = ['Separation evidence request failed'];
-          if (mode === 'slow') messages.push('Separation evidence request canceled');
-          await eventually(async () => {
-            for (const message of messages) {
-              try {
-                await nativeExpect(element(by.text(message))).toBeVisible();
-                return true;
-              } catch {
-                /* Observe the other exact failure message on the next check. */
-              }
-            }
-            return false;
-          }, 30000);
+          // The native 8s deadline and the JS abort both map to DEADLINE.
+          // Redirect and size violations map to INVALID_PROOF. Assert the
+          // exact new reason-specific fail-closed message, not any alert.
+          await waitForText(mode === 'slow' ? deadlineMessage : invalidResponseMessage, 60000);
           assert.equal(await dismissAlertByText('OK', 15000, false), true);
           assert(fixture.explorerRequests.length > before, mode + ' reached the TLS fixture');
           assert(fixture.faultResponses[mode] > beforeFault, mode + ' emitted its own TLS fault response');
@@ -547,6 +560,8 @@ suite('Standard hardware iOS qualification', () => {
         observed.canceledQrSessionDiscarded = true;
         await waitForId('SignedTransactionHex');
         const hex = await text('SignedTransactionHex');
+        assert.equal(hex, signed.clone().finalizeAllInputs().extractTransaction().toHex());
+        observed.protectedReturnedBytesMatched = true;
         assert.equal(bitcoin.Transaction.fromHex(hex).ins[0].witness[0].at(-1), 1);
         assert.deepEqual(fixture.transport.broadcasts, []);
 
@@ -557,7 +572,7 @@ suite('Standard hardware iOS qualification', () => {
         assert.notEqual(await fixture.core.rpc('getbestblockhash'), priorTip);
         await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
         await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
-        await waitForText('Coin separation could not be verified. Standard signing is blocked.', 60000);
+        await waitForText(invalidProofMessage, 60000);
         assert.equal(await dismissAlertByText('OK', 15000, false), true);
         assert.deepEqual(fixture.transport.broadcasts, []);
         assert.equal(await text('SignedTransactionHex'), hex);
@@ -567,8 +582,13 @@ suite('Standard hardware iOS qualification', () => {
         step('retrying the unchanged reviewed transaction with restored proof');
         await fixture.reorg(false);
         assert.equal(await fixture.core.rpc('getbestblockhash'), priorTip);
-        await element(by.id('SignedTransactionScroll')).scrollTo('bottom');
-        await visible('PsbtWithHardwareWalletBroadcastTransactionButton', 'SignedTransactionScroll');
+        // Alert dismissal is asynchronous on iOS. This same reviewed screen already
+        // showed the Send button before the failure; its short content need not scroll.
+        // Wait for the actual control rather than forcing an invalid scroll gesture.
+        await waitFor(element(by.text(invalidProofMessage))).not.toBeVisible().withTimeout(15000);
+        await waitForId('PsbtWithHardwareWalletBroadcastTransactionButton', 30000);
+        assert.equal(await text('SignedTransactionHex'), hex);
+        assert.deepEqual(fixture.transport.broadcasts, []);
         await element(by.id('PsbtWithHardwareWalletBroadcastTransactionButton')).tap();
         await waitForId('SendSuccessDone', 60000);
         assert.deepEqual(fixture.transport.broadcasts, [hex]);
@@ -579,17 +599,20 @@ suite('Standard hardware iOS qualification', () => {
         observed.explorerCalls = fixture.explorerRequests.length;
         assert(fixture.explorerRequests.some(call => call.provider === 'evidence'));
         assert(fixture.explorerRequests.some(call => call.provider === 'anchor'));
+        observed.bothExplorerRoutesVerified = true;
       },
       cleanup: () => fixture.stop(),
       writeReceipt: outcome => {
         writeFileSync(
-          path.join(artifacts, 'receipt.json'),
+          path.join(artifacts, publicProtected && oneSendOnly ? 'one-send-receipt.json' : 'receipt.json'),
           JSON.stringify(
             {
               sourceCommit: execFileSync('git', ['rev-parse', 'HEAD'], {
                 encoding: 'utf8',
               }).trim(),
               observedAt: new Date().toISOString(),
+              workflowRunId: process.env.GITHUB_RUN_ID,
+              workflowRunAttempt: process.env.GITHUB_RUN_ATTEMPT,
               testSha256: createHash('sha256').update(readFileSync(__filename)).digest('hex'),
               cleanupComplete: fixture.cleanupComplete,
               ...observed,
@@ -607,5 +630,10 @@ suite('Standard hardware iOS qualification', () => {
       },
     });
   };
-  it(caseName, qualify, 22 * 60 * 1000);
+  if (standardScope) {
+    it('returns one ordinary Keystone signature and restores Unified protection on the next send', () => qualify(true), 22 * 60 * 1000);
+  }
+  if (!standardScope || publicProtected) {
+    it('preserves watch-only origin, requires separation, and rechecks before one native TLS broadcast', () => qualify(false), 22 * 60 * 1000);
+  }
 });
