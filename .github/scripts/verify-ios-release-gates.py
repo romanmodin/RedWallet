@@ -78,6 +78,14 @@ def main():
     tor_fee_unit = os.environ.get("REQUIRE_XBT_TOR_FEE_UNIT", "0")
     if tor_fee_unit not in {"0", "1"}:
         raise RuntimeError("REQUIRE_XBT_TOR_FEE_UNIT must be 0 or 1")
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from public_parity.release_adapter import public_requested, github_read, qualification
+    if public_requested(os.environ):
+        result = qualification(os.environ, required_gates, validate_gate, github_read)
+        Path(args.receipt).write_text(json.dumps(result, indent=2) + "\n")
+        print("Verified public source, six gates and native receipt archives")
+        return
     receipts = []
     gates = required_gates(regtest=os.environ.get("VERIFY_LND_REGTEST_IPA") == "1",
                            mainnet=os.environ.get("VERIFY_LND_MAINNET_IPA") == "1",

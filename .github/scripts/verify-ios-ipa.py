@@ -120,6 +120,12 @@ with tempfile.TemporaryDirectory(prefix="redwallet-ipa-") as temporary:
         result["lightningNetwork"] = "mainnet"
     elif os.environ.get("VERIFY_LND_REGTEST_IPA") == "1":
         result["lightningNetwork"] = "regtest"
+    # The raw result still identifies the trusted workflow commit. Check before
+    # the workflow annotates it with the application source or exports outputs.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from public_parity.release_adapter import public_requested, checked_fields
+    if public_requested(os.environ):
+        result.update(checked_fields(os.environ, main_info, result))
     Path("ios-ipa-verification.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
     if os.environ.get("GITHUB_ENV"):
