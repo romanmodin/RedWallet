@@ -36,15 +36,30 @@ internal object RegtestNode {
         return Fields(result.get(60, TimeUnit.SECONDS))
     }
     private fun dir(context: Context) = File(context.noBackupFilesDir, "XBTLightning-${MainnetConfiguration.network}")
+    private var activeName: String? = null
+    private fun aliasFile(context: Context) = File(context.noBackupFilesDir, "XBTLightning-${MainnetConfiguration.network}-alias.txt")
+
+    // Serialized with startup by LightningBridge's single worker.
+    fun nodeName(context: Context, action: String, value: String): com.facebook.react.bridge.WritableMap {
+        val file = aliasFile(context)
+        when (action) {
+            "get" -> require(value.isEmpty())
+            "save" -> LightningNodeName.save(file, value)
+            else -> error("Unknown node name operation")
+        }
+        return Arguments.makeNativeMap(LightningNodeName.state(LightningNodeName.load(file), activeName))
+    }
+
     private fun start(context: Context, peer: String) {
         if (started) { check(!failed) { "Node startup failed. Restart the app before retrying." }; return }
+        val alias = LightningNodeName.load(aliasFile(context))
         val config = if (MainnetConfiguration.live) {
             val selected = peer.trim().let { if (it.isEmpty()) "" else MainnetConfiguration.endpoint(it) }
             MainnetConfiguration.savePeer(context, selected)
-            MainnetConfiguration.text(if (selected.isEmpty()) MainnetConfiguration.peers else listOf(selected))
+            MainnetConfiguration.text(if (selected.isEmpty()) MainnetConfiguration.peers else listOf(selected), alias)
         } else {
             val address = host(peer)
-            listOf("[Application Options]", "nolisten=true", "norest=true", "nobootstrap=true", "tlsdisableautofill=true",
+            listOf("[Application Options]", "alias=$alias", "nolisten=true", "norest=true", "nobootstrap=true", "tlsdisableautofill=true",
                 "[Bitcoin]", "bitcoin.regtest=true", "bitcoin.blake2b-activation-height=150", "bitcoin.node=neutrino",
                 "[neutrino]", "neutrino.connect=$address:18444").joinToString("\n")
         }
@@ -58,6 +73,7 @@ internal object RegtestNode {
                 override fun onResponse(data: ByteArray?) { callback.onResponse(data) }
                 override fun onError(error: Exception) { failed = true; callback.onError(error) }
             }) }
+            activeName = alias
         } catch (e: Exception) { failed = true; throw e }
     }
     internal fun requireSynced() {
@@ -168,6 +184,26 @@ internal object RegtestNode {
         require(LightningAmounts.valid(fields.number(3)) && fields.number(12) == fields.number(3)*1000)
         return fields
     }
+    fun wallet(operation: String, cursor: String): com.facebook.react.bridge.WritableMap {
+        if (operation == "overview") {
+            require(cursor.isEmpty())
+            val info = rpc { Lndmobile.getInfo(empty, it) }
+            val balances = rpc { Lndmobile.walletBalance(empty, it) }
+            val channels = rpc { Lndmobile.channelBalance(empty, it) }
+            val open = rpc { Lndmobile.listChannels(empty, it) }
+            return Arguments.makeNativeMap(WalletOverview.overview(info, balances, channels, open))
+        }
+        val offset = WalletOverview.cursor(cursor)
+        val request = WalletOverview.request(operation, offset)
+        val response = when (operation) {
+            "payments" -> rpc { Lndmobile.listPayments(request, it) }
+            "invoices" -> rpc { Lndmobile.listInvoices(request, it) }
+            "funding" -> rpc { Lndmobile.getTransactions(request, it) }
+            else -> error("Unknown Lightning activity")
+        }
+        return Arguments.makeNativeMap(WalletOverview.page(operation, offset, response, System.currentTimeMillis() / 1000L))
+    }
+
     fun invoice(operation: String, value: String, hash: String, sats: String): Any = when (operation) {
         "connect" -> {
             val parts = value.split('@', ':')
@@ -198,6 +234,13 @@ internal object RegtestNode {
         "decode" -> decode(value).let { fields -> Arguments.createMap().apply {
             putString("sats",fields.number(3).toString()); putString("hash",fields.string(2)); putString("destination",fields.string(1))
         } }
+        "cancel" -> {
+            require(value.isEmpty() && sats.isEmpty())
+            val request = WalletOverview.cancelRequest(hash)
+            // Only report cancellation after the node resolves the race with settlement.
+            rpc { Lndmobile.invoicesCancelInvoice(request, it) }
+            true
+        }
         "paymentHistory" -> paymentHistory(value)
         "pay" -> payInvoice(value,hash,sats,"10")
         else -> error("Unknown invoice operation")

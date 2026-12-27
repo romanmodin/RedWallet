@@ -71,7 +71,12 @@ class LightningDeviceTest {
     }
     @Test fun payments() {
         assertFalse(MainnetConfiguration.live)
+        val alias = "RedWallet Regtest"
+        assertFalse(RegtestNode.nodeName(ctx, "save", alias).getBoolean("restartRequired"))
         start()
+        assertEquals(alias, RegtestNode.nodeName(ctx, "get", "").getString("active"))
+        assertTrue(RegtestNode.nodeName(ctx, "save", "Next Name").getBoolean("restartRequired"))
+        assertFalse(RegtestNode.nodeName(ctx, "save", alias).getBoolean("restartRequired"))
         node("setup")
         waitFor { node("status") == "Running" }
         val largeInvoice = RegtestNode.invoice("receive","","","44000000") as String
@@ -127,7 +132,31 @@ class LightningDeviceTest {
         assertEquals("settled",paymentRows.getMap(0)!!.getString("state"))
         assertFalse(paymentRows.getMap(0)!!.hasKey("payment_preimage"))
 
-        assertEquals("settled",fixture("pay",RegtestNode.invoice("receive","","","2000") as String))
+        val incoming = RegtestNode.invoice("receive", "", "", "2000") as String
+        val incomingDecoded = RegtestNode.invoice("decode", incoming, "", "") as com.facebook.react.bridge.ReadableMap
+        val incomingHash = requireNotNull(incomingDecoded.getString("hash"))
+        assertEquals("settled", fixture("pay", incoming))
+        val overview = RegtestNode.wallet("overview", "")
+        assertTrue(overview.getBoolean("synced"))
+        assertEquals("1", overview.getString("activeChannels"))
+        assertTrue(requireNotNull(overview.getString("lightningLocal")).toLong() > 0)
+        val sent = requireNotNull(RegtestNode.wallet("payments", "0").getArray("rows")).getMap(0)!!
+        assertEquals(hash, sent.getString("id"))
+        assertEquals("20000", sent.getString("sats"))
+        assertEquals("settled", sent.getString("state"))
+        assertFalse(sent.hasKey("payment_preimage"))
+        val incomingRows = requireNotNull(RegtestNode.wallet("invoices", "0").getArray("rows"))
+        val received = (0 until incomingRows.size()).map { incomingRows.getMap(it)!! }.single { it.getString("id") == incomingHash }
+        assertEquals("2000", received.getString("sats"))
+        assertEquals("settled", received.getString("state"))
+        assertTrue(requireNotNull(RegtestNode.wallet("funding", "0").getArray("rows")).size() > 0)
+        val unpaid = RegtestNode.invoice("receive", "", "", "1100") as String
+        val decoded = RegtestNode.invoice("decode", unpaid, "", "") as com.facebook.react.bridge.ReadableMap
+        val unpaidHash = requireNotNull(decoded.getString("hash"))
+        assertEquals(true, RegtestNode.invoice("cancel", "", unpaidHash, ""))
+        val invoices = requireNotNull(RegtestNode.wallet("invoices", "0").getArray("rows"))
+        val canceled = (0 until invoices.size()).map { invoices.getMap(it)!! }.single { it.getString("id") == unpaidHash }
+        assertEquals("canceled", canceled.getString("state"))
         assertTrue(node("history").contains("Settled"))
         val exported = Uri.parse(RegtestNode.recovery(ctx,"export",phrase,""))
         File(requireNotNull(exported.path)).copyTo(File(ctx.cacheDir,"recovery.rwln"),overwrite = true)

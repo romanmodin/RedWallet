@@ -6,7 +6,7 @@ import com.facebook.react.uimanager.ViewManager
 import java.util.concurrent.Executors
 
 class LightningPackage : ReactPackage {
-    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(LightningBridge(context))
+    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(LightningBridge(context), SeparationModule(context))
     override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }
 
@@ -20,10 +20,14 @@ class LightningBridge(private val context: ReactApplicationContext) : ReactConte
             catch (e: Exception) { promise.reject("xbt_node_failed", if (e is IllegalStateException) e.message ?: "Node operation failed." else "Node operation failed. Check the supplied values, connection and node state.") }
         }
     }
+    @ReactMethod fun nodeName(action: String, value: String, promise: Promise) =
+        submit(promise) { RegtestNode.nodeName(context, action, value) }
     @ReactMethod fun peer(promise: Promise) = submit(promise) { MainnetConfiguration.savedPeer(context) }
     @ReactMethod fun manage(operation: String, value: String, sats: String, feeRate: String, promise: Promise) =
         submit(promise) { NodeManagement.run(operation, value, sats, feeRate) }
     @ReactMethod fun run(action: String, peer: String, promise: Promise) = submit(promise) { RegtestNode.run(context,action,peer) }
+    @ReactMethod fun wallet(operation: String, cursor: String, promise: Promise) =
+        submit(promise) { RegtestNode.wallet(operation, cursor) }
     @ReactMethod fun invoice(operation: String, value: String, hash: String, sats: String, promise: Promise) =
         submit(promise) { RegtestNode.invoice(operation,value,hash,sats) }
     @ReactMethod fun payInvoice(invoice: String, hash: String, sats: String, feeLimit: String, promise: Promise) =
