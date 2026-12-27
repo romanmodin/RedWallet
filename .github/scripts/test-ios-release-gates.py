@@ -176,8 +176,8 @@ class ReleaseGateTests(unittest.TestCase):
 
 def load_tests(loader, suite, pattern):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from public_parity import test_receipts, test_policy
-    for module in (test_receipts, test_policy):
+    from public_parity import test_receipts, test_policy, test_release_adapter
+    for module in (test_receipts, test_policy, test_release_adapter):
         suite.addTests(loader.loadTestsFromModule(module))
     return suite
 

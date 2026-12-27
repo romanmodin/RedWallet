@@ -87,7 +87,11 @@ if __name__ == "__main__":
         record_signing_attempt()
         sys.exit(0)
     signed_path, upload_path = map(Path, sys.argv[1:])
-    signed = json.loads(signed_path.read_text())
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from public_parity.release_adapter import public_requested, strict_json, verify_upload
+    public = public_requested(os.environ)
+    parse = strict_json if public else json.loads
+    signed = parse(signed_path.read_text())
     signing_run, upload_run = os.environ["SIGNING_RUN_ID"], os.environ["GITHUB_RUN_ID"]
     upload_attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     orchestration = os.environ["GITHUB_SHA"]
@@ -96,6 +100,9 @@ if __name__ == "__main__":
             signed, upload_run, upload_attempt, orchestration, os.environ.get("PRODUCER_ATTEMPT", ""))
     else:
         source_attempt = int(os.environ["SIGNING_RUN_ATTEMPT"])
-    linked = link_receipts(signed, json.loads(upload_path.read_text()), signing_run, upload_run,
+    linked = link_receipts(signed, parse(upload_path.read_text()), signing_run, upload_run,
                            os.environ["SOURCE_COMMIT"], orchestration, source_attempt, upload_attempt)
+    if public:
+        verified = strict_json(Path("ios-release-gates.json").read_bytes())
+        verify_upload(os.environ, signed, linked, verified)
     upload_path.write_text(json.dumps(linked, indent=2) + "\n")

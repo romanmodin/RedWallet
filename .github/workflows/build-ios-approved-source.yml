@@ -24,19 +24,20 @@ permissions:
   contents: read
   actions: read
 env:
-  SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '83d4760a1f6ab1aebf2266bbfd847d2f13f0d073' || '758f56275df560d71a8e986d9381e4a7b58c8dc2' }}
-  PUBLIC_SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '83d4760a1f6ab1aebf2266bbfd847d2f13f0d073' || '758f56275df560d71a8e986d9381e4a7b58c8dc2' }}
-  PRODUCTION_TREE_SHA256: ${{ inputs.keystone_scope == 'internal-testing' && 'b85f0fd3d83d7d60ff0cd2c2de51464a7eeb069a6b69bd248696f2c0d70c8356' || '7a4011496796c3177c686e01e8e0aae962eba28001f14f251f459e4ede976c76' }}
-  CI_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510300972' || '50497580273' }}
-  IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510300987' || '50497580303' }}
-  FUNDED_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510730869' || '50503365464' }}
-  LND_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510301003' || '50497580254' }}
+  SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '83d4760a1f6ab1aebf2266bbfd847d2f13f0d073' || '6e592d983cf6729aecef6decaecb206b5a95d557' }}
+  PUBLIC_SOURCE_COMMIT: ${{ inputs.keystone_scope == 'internal-testing' && '83d4760a1f6ab1aebf2266bbfd847d2f13f0d073' || '6e592d983cf6729aecef6decaecb206b5a95d557' }}
+  PRODUCTION_TREE_SHA256: ${{ inputs.keystone_scope == 'internal-testing' && 'b85f0fd3d83d7d60ff0cd2c2de51464a7eeb069a6b69bd248696f2c0d70c8356' || 'f240a643db722a8280440b31d220a64bbf06c3d35c5aa0d03270e5ca6ae9893f' }}
+  CI_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510300972' || '51817738713' }}
+  IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510300987' || '51817738808' }}
+  FUNDED_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510730869' || '51818019361' }}
+  LND_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510301003' || '51817738893' }}
   VERIFY_LND_MAINNET_IPA: '1'
   EXPECTED_KEYSTONE_SCOPE: ${{ inputs.keystone_scope }}
   REQUIRE_XBT_TOR_SMOKE: '1'
   REQUIRE_XBT_TOR_FEE_UNIT: '1'
   REQUIRE_STANDARD_HARDWARE_IOS: '1'
-  HARDWARE_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510660204' || '50503299267' }}
+  ANDROID_RUN_ID: ${{ inputs.keystone_scope == 'standard' && '51817738717' || '' }}
+  HARDWARE_IOS_RUN_ID: ${{ inputs.keystone_scope == 'internal-testing' && '50510660204' || '51817954786' }}
   FASTLANE_OPT_OUT_USAGE: '1'
   FASTLANE_SKIP_UPDATE_CHECK: '1'
   FASTLANE_HIDE_CHANGELOG: '1'
@@ -199,7 +200,7 @@ jobs:
       run: |-
         case "$EXPECTED_KEYSTONE_SCOPE" in
           internal-testing) bundle exec fastlane ios build_app_lane internal_keystone:true ;;
-          standard) bundle exec fastlane ios build_app_lane internal_keystone:false ;;
+          standard) bundle exec fastlane ios build_app_lane internal_keystone:false public_protected_keystone:true ;;
           *) exit 1 ;;
         esac
         ipa_path=$(cat ./ios/build/ipa_path.txt)
@@ -341,6 +342,8 @@ jobs:
     - name: Verify signed iPhone package
       env:
         TEAM_ID: ${{ secrets.TEAM_ID }}
+        SIGNING_RUN_ID: ${{ inputs.source_run_id }}
+        SIGNING_RUN_ATTEMPT: ${{ steps.signing_source.outputs.attempt }}
       run: |-
         ipa_path=$(find "$PWD" -maxdepth 1 -name '*.ipa' -type f)
         test "$(printf '%s\n' "$ipa_path" | wc -l | tr -d ' ')" = 1
