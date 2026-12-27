@@ -1,6 +1,10 @@
 """In-memory workflow checks. No dispatch, package, signing or saved release receipt."""
 from copy import deepcopy
+import json
 import runpy
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -140,3 +144,34 @@ class ReleaseAdapterTests(unittest.TestCase):
         for key in ("publicProtectedHardware", "uploadRunId", "ipaSha256"):
             with self.assertRaises(ValueError):
                 verify_upload(self.upload, signed, {**linked, key: "invalid"}, verified)
+
+        # Exercise the same isolated CLI as the upload job with synthetic receipts.
+        script = Path(__file__).resolve().parents[1] / "link-ios-upload-receipt.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "upload.json"
+            (root / "signed.json").write_text(json.dumps(signed))
+            (root / "ios-release-gates.json").write_text(json.dumps(verified))
+            payload = json.dumps(annotated)
+
+            def invoke(env, body):
+                target.write_text(body)
+                return subprocess.run([sys.executable, "-I", "-B", str(script), "signed.json", target.name],
+                                      cwd=root, env=env, capture_output=True, timeout=10)
+
+            self.assertEqual(invoke(self.upload, payload).returncode, 0)
+            self.assertEqual(json.loads(target.read_text()), linked)
+            duplicate = '{"sourceCommit":"other",' + payload[1:]
+            self.assertNotEqual(invoke(self.upload, duplicate).returncode, 0)
+            self.assertEqual(target.read_text(), duplicate)
+            for value in ("02", "+2", " 2", "2 ", "2\n", "\uff12", "", "0", "-2"):
+                env = dict(self.upload, SIGNING_RUN_ATTEMPT=value)
+                with self.subTest(attempt=value):
+                    result = invoke(env, payload)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"Invalid signing attempt", result.stderr)
+                    self.assertEqual(target.read_text(), payload)
+                    with self.assertRaisesRegex(ValueError, "Invalid signing attempt"):
+                        verify_upload(env, signed, linked, verified)
+                    with self.assertRaisesRegex(ValueError, "Invalid signing attempt"):
+                        package_fields(env, info, raw, verified, signed)

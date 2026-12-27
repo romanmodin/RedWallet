@@ -88,7 +88,7 @@ if __name__ == "__main__":
         sys.exit(0)
     signed_path, upload_path = map(Path, sys.argv[1:])
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from public_parity.release_adapter import public_requested, strict_json, verify_upload
+    from public_parity.release_adapter import public_requested, signing_attempt_number, strict_json, verify_upload
     public = public_requested(os.environ)
     parse = strict_json if public else json.loads
     signed = parse(signed_path.read_text())
@@ -99,7 +99,7 @@ if __name__ == "__main__":
         source_attempt = combined_signing_attempt(
             signed, upload_run, upload_attempt, orchestration, os.environ.get("PRODUCER_ATTEMPT", ""))
     else:
-        source_attempt = int(os.environ["SIGNING_RUN_ATTEMPT"])
+        source_attempt = signing_attempt_number(os.environ) if public else int(os.environ["SIGNING_RUN_ATTEMPT"])
     linked = link_receipts(signed, parse(upload_path.read_text()), signing_run, upload_run,
                            os.environ["SOURCE_COMMIT"], orchestration, source_attempt, upload_attempt)
     if public:

@@ -66,6 +66,12 @@ def qualification(env, required_gates, validate_gate, read_api):
                    archive=archive, required_gates=required_gates, validate_gate=validate_gate)
 
 
+def signing_attempt_number(env):
+    value = env.get("SIGNING_RUN_ATTEMPT")
+    require(isinstance(value, str) and re.fullmatch(r"[1-9][0-9]*", value), "Invalid signing attempt")
+    return int(value)
+
+
 def package_fields(env, info, package, verified, original=None):
     """Before IPA verifier writes any build outputs. Original is only present on separate upload."""
     context(env)
@@ -74,8 +80,6 @@ def package_fields(env, info, package, verified, original=None):
     require(stage in ("build", "testflight-upload"), "Invalid package stage")
     signing = stage == "build"
     require(signing == (original is None), "Missing or unexpected original receipt")
-    if not signing:
-        require(re.fullmatch(r"[1-9][0-9]*", env["SIGNING_RUN_ATTEMPT"]), "Invalid signing attempt")
     if signing:
         require(not env.get("SIGNING_RUN_ID") and not env.get("SIGNING_RUN_ATTEMPT"),
                 "Signing must not reuse a previous run")
@@ -83,7 +87,7 @@ def package_fields(env, info, package, verified, original=None):
                         source=SOURCE, orchestration=env["GITHUB_SHA"], run_id=run,
                         signing_id=run if signing else env["SIGNING_RUN_ID"],
                         generated_build=env.get("NEW_BUILD_NUMBER"), signed=original,
-                        signing_attempt=None if signing else int(env["SIGNING_RUN_ATTEMPT"]))
+                        signing_attempt=None if signing else signing_attempt_number(env))
 
 
 def verify_upload(env, original, linked, verified):
@@ -93,7 +97,7 @@ def verify_upload(env, original, linked, verified):
     require(strict_equal(linked["qualification"], verified), "Upload qualification changed")
     verify_link(original, linked, verified_bundle=verified["publicParity"],
                 orchestration=env["GITHUB_SHA"], signing_id=env["SIGNING_RUN_ID"],
-                signing_attempt=int(env["SIGNING_RUN_ATTEMPT"]), upload_id=env["GITHUB_RUN_ID"],
+                signing_attempt=signing_attempt_number(env), upload_id=env["GITHUB_RUN_ID"],
                 upload_attempt=int(env["GITHUB_RUN_ATTEMPT"]), expected_build=check_build(original["bundles"]))
 
 
