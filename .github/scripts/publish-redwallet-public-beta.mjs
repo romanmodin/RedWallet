@@ -1,18 +1,19 @@
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { makeToken } from "./inspect-ios-store.mjs";
 
 export const RELEASE = Object.freeze({
   app: "6817118871", bundle: "com.romanmodin.redwallet",
-  version: "8.0.1", build: "1797711336",
-  appleBuild: "9f527051-7642-4826-9cd6-32375d0baed7",
+  version: "8.0.1", build: "1798351731",
+  appleBuild: "80e35505-d7a1-4db4-b079-3529c847cb2b",
   group: "463ff340-3283-4f17-949d-39c7aa929da2",
   groupName: "RedWallet Early Testers",
   publicLink: "https://testflight.apple.com/join/UuExh5RP",
-  source: "758f56275df560d71a8e986d9381e4a7b58c8dc2",
-  orchestration: "03f1b3d78c704368901f242e3dd91a9eac96159b",
-  uploadRun: "50540402614",
-  ipa: "c7e21e0aa17653dec09d8fd3549f5322c8d16b305e6067edd192941d9d7f638f"
+  source: "6e592d983cf6729aecef6decaecb206b5a95d557",
+  orchestration: "13d94ffe50a4c5152540a4bbf268cf13e24d2775",
+  uploadRun: "52071871460",
+  ipa: "380d5872e75c5d393c8c7e1b36349f1c81818fcf537ae027827b09a28c622b46"
 });
 const buildPath = "/v1/builds/" + RELEASE.appleBuild;
 const appGroupsPath = "/v1/apps/" + RELEASE.app + "/betaGroups";
@@ -62,6 +63,28 @@ export function verifyReceipt(receipt, uploadRun) {
       JSON.stringify(x.architectures) === '["arm64"]'), "Wrong uploaded bundle");
 }
 
+function verifyPublicGroup(group) {
+  assert(group?.id === RELEASE.group && group.attributes?.name === RELEASE.groupName &&
+    group.attributes?.isInternalGroup === false &&
+    group.attributes?.publicLinkEnabled === true && group.attributes?.publicLink === RELEASE.publicLink,
+    "Existing public group identity or link changed");
+}
+
+function verifiedAssignment(build, included) {
+  const relationship = build.relationships?.betaGroups;
+  const ids = relationship?.data;
+  const total = relationship?.meta?.paging?.total;
+  const groups = included.filter(item => item.type === "betaGroups");
+  assert(Array.isArray(ids) && !relationship.links?.next &&
+    (total === undefined || total === ids.length) && groups.length === ids.length,
+    "Incomplete Apple build group membership");
+  if (ids.length === 0) return false;
+  assert(ids.length === 1 && ids[0]?.type === "betaGroups" && ids[0]?.id === RELEASE.group,
+    "Unexpected Apple build audience");
+  verifyPublicGroup(groups[0]);
+  return true;
+}
+
 function snapshot(response) {
   const build = response.data, included = response.included || [];
   assert(build?.id === RELEASE.appleBuild && build.type === "builds" &&
@@ -70,16 +93,30 @@ function snapshot(response) {
     "Build is not valid for testing");
   assert(build.attributes.usesNonExemptEncryption === false, "Existing export compliance requires attention");
   assert(build.attributes.buildAudienceType === "APP_STORE_ELIGIBLE", "Build is internal only");
-  const version = included.find(x => x.type === "preReleaseVersions");
+  const single = type => {
+    const items = included.filter(x => x.type === type);
+    assert(items.length === 1, "Missing or ambiguous Apple build resource");
+    return items[0];
+  };
+  const version = single("preReleaseVersions");
   assert(version?.id === build.relationships?.preReleaseVersion?.data?.id &&
     version.attributes?.version === RELEASE.version && version.attributes?.platform === "IOS", "Wrong marketing version");
-  const detail = included.find(x => x.type === "buildBetaDetails");
+  const detail = single("buildBetaDetails");
   assert(detail?.id === build.relationships?.buildBetaDetail?.data?.id, "Missing build beta detail");
   id(detail.id);
+  assert(typeof detail.attributes?.autoNotifyEnabled === "boolean", "Incomplete Apple notification setting");
   const reviews = included.filter(x => x.type === "betaAppReviewSubmissions");
   assert(reviews.length <= 1, "Ambiguous beta review");
   const review = reviews[0];
-  if (review) assert(review.id === build.relationships?.betaAppReviewSubmission?.data?.id, "Wrong beta review identity");
+  const submission = build.relationships?.betaAppReviewSubmission?.data;
+  if (review) {
+    id(review.id);
+    assert(review.id === submission?.id, "Wrong beta review identity");
+    assert(["WAITING_FOR_REVIEW", "IN_REVIEW", "APPROVED"].includes(review.attributes?.betaReviewState),
+      "External testing requires manual investigation");
+  } else {
+    assert(submission === null, "Incomplete Apple review membership");
+  }
   return {
     processingState: build.attributes.processingState,
     internalBuildState: detail.attributes?.internalBuildState,
@@ -88,7 +125,7 @@ function snapshot(response) {
     detailId: detail.id,
     betaReviewState: review?.attributes?.betaReviewState || null,
     reviewId: review?.id || null,
-    groupAssigned: included.some(x => x.type === "betaGroups" && x.id === RELEASE.group)
+    groupAssigned: verifiedAssignment(build, included)
   };
 }
 
@@ -102,9 +139,17 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
     Object.assign(report, state || {}, { status, checkedAt: new Date().toISOString() });
     save(structuredClone(report));
   };
-  const info = async () => snapshot(await api("GET", buildPath, {
-    include: "buildBetaDetail,betaAppReviewSubmission,betaGroups,preReleaseVersion"
-  }));
+  const info = async (requireAssignment = true) => {
+    const state = snapshot(await api("GET", buildPath, {
+      include: "buildBetaDetail,betaAppReviewSubmission,betaGroups,preReleaseVersion"
+    }));
+    // A standard package assigned only to the existing external group may be ready for internal testing without any internal assignment.
+    assert(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.internalBuildState), "Internal testing prerequisite not met");
+    assert(["READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.externalBuildState),
+      "External testing requires manual investigation");
+    if (requireAssignment) assert(state.groupAssigned, "Public group assignment not confirmed");
+    return state;
+  };
   try {
     const app = (await api("GET", "/v1/apps/" + RELEASE.app)).data;
     assert(app?.id === RELEASE.app && app.attributes?.bundleId === RELEASE.bundle, "Wrong Apple app identity");
@@ -114,10 +159,7 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
     const matches = groups.filter(x => x.id === RELEASE.group);
     assert(matches.length === 1, "Existing public group is not in the verified app");
     const group = matches[0];
-    assert(group?.id === RELEASE.group && group.attributes?.name === RELEASE.groupName &&
-      group.attributes?.isInternalGroup === false &&
-      group.attributes?.publicLinkEnabled === true && group.attributes?.publicLink === RELEASE.publicLink,
-      "Existing public group identity or link changed");
+    verifyPublicGroup(group);
     const builds = (await api("GET", "/v1/builds", {
       "filter[app]": RELEASE.app, "filter[version]": RELEASE.build, limit: "200"
     })).data;
@@ -125,12 +167,7 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       builds[0].id === RELEASE.appleBuild && builds[0].attributes?.version === RELEASE.build,
       "Wrong Apple build app membership");
     report.appScopedMembershipVerified = true;
-    let state = await info();
-    // A standard package assigned only to the existing external group may be ready for internal testing without any internal assignment.
-    assert(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.internalBuildState), "Internal testing prerequisite not met");
-    assert(!["REJECTED", "EXPIRED", "BETA_REJECTED", "FAILED"].includes(state.betaReviewState) &&
-      ["READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.externalBuildState),
-      "External testing requires manual investigation");
+    let state = await info(false);
     const locales = (await api("GET", buildPath + "/betaBuildLocalizations", { limit: "200" })).data;
     assert(locales.some(x => x.attributes?.locale === "en-US" &&
       typeof x.attributes?.whatsNew === "string" && x.attributes.whatsNew.trim().length > 0),
@@ -143,7 +180,6 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       });
       report.operations.push("assigned_existing_public_group");
       state = await info();
-      assert(state.groupAssigned, "Public group assignment not confirmed");
       record("GROUP_ASSIGNED", state);
     }
     if (!state.autoNotifyEnabled && state.externalBuildState !== "IN_BETA_TESTING") {
@@ -184,9 +220,23 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
   }
 }
 
+// Verify exactly the bytes accepted by the previous GitHub-only step, before Apple authentication.
+export function verifiedInput(bytes, digest, uploadRun) {
+  assert(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= 1048576 &&
+    createHash("sha256").update(bytes).digest("hex") === digest, "Wrong verification receipt digest");
+  const receipt = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  verifyReceipt(receipt, uploadRun);
+  assert(receipt.publicProtectedHardware === "enabled" && receipt.uploadRunId === uploadRun &&
+    typeof receipt.sourceRunId === "string" && /^[1-9][0-9]*$/.test(receipt.sourceRunId) &&
+    receipt.sourceRunId !== uploadRun && [receipt.sourceRunAttempt, receipt.uploadRunAttempt]
+      .every(n => Number.isSafeInteger(n) && n > 0), "Wrong protected release handoff");
+  return receipt;
+}
+
 async function main() {
   try {
-    const receipt = JSON.parse(readFileSync(process.env.UPLOAD_RECEIPT_PATH, "utf8"));
+    const receipt = verifiedInput(readFileSync(process.env.UPLOAD_RECEIPT_PATH),
+      process.env.VERIFIED_RECEIPT_SHA256, process.env.UPLOAD_RUN_ID);
     const token = makeToken(JSON.parse(process.env.APP_STORE_CONNECT_API_KEY_CONTENT || ""));
     const report = await publish(apiClient(token), receipt, process.env.UPLOAD_RUN_ID,
       value => writeFileSync("redwallet-public-beta-verification.json", JSON.stringify(value, null, 2) + "\n", { mode: 0o600 }));
