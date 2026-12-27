@@ -174,5 +174,13 @@ class ReleaseGateTests(unittest.TestCase):
             self.assertTrue(all(gate["runAttempt"] == 2 for gate in result["gates"]))
             self.assertEqual(len(calls), 20)
 
+def load_tests(loader, suite, pattern):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from public_parity import test_receipts, test_policy
+    for module in (test_receipts, test_policy):
+        suite.addTests(loader.loadTestsFromModule(module))
+    return suite
+
+
 if __name__ == "__main__":
     unittest.main()
