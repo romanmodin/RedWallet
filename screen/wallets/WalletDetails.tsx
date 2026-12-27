@@ -72,20 +72,70 @@ const WalletDetails: React.FC = () => {
     wallet instanceof WatchOnlyWallet && wallet.useWithHardwareWalletEnabled(),
   );
   const [hardwareMode, setHardwareMode] = useState(wallet instanceof WatchOnlyWallet ? wallet.getHardwareSigningMode() : 'unified');
-  const modeChangePending = useRef(false);
-  const [savingMode, setSavingMode] = useState(false);
+  const signerChangePending = useRef(false);
+  const [savingSignerSettings, setSavingSignerSettings] = useState(false);
   const standardSelected = hardwareMode === 'standard';
+  const canUseStandardSignerOnce = wallet instanceof WatchOnlyWallet && wallet.canUseStandardSignerOnce();
+
+  const changeExternalSigner = async (enabled: boolean) => {
+    if (!(wallet instanceof WatchOnlyWallet) || signerChangePending.current) return;
+    const previous = wallet.useWithHardwareWalletEnabled();
+    const mode = wallet.getHardwareSigningMode();
+    if (previous !== externalSignerEnabled || mode !== hardwareMode || enabled === previous) {
+      setHardwareMode(mode);
+      setExternalSignerEnabled(previous);
+      return;
+    }
+    const revision = wallet.getHardwareSettingsRevision();
+    signerChangePending.current = true;
+    setSavingSignerSettings(true);
+    try {
+      if (
+        enabled &&
+        !(await confirm(
+          'Enable XBT external signing',
+          hardwareMode === 'standard'
+            ? 'Use standard Native SegWit signing. Only coins with verified separation can be used. Your recovery phrase stays on the device.'
+            : canUseStandardSignerOnce
+              ? loc.wallets.unified_hardware_or_once
+              : 'Your signing device must support this account’s Native SegWit or Taproot PSBTs with Unified Sighash 0x21. Ordinary BTC signatures will be rejected. Confirm that your device has compatible XBT firmware.',
+        ))
+      )
+        return;
+      if (wallet.getHardwareSettingsRevision() !== revision) return;
+      if (enabled) {
+        await wallet.enableProtectedHardwareSigning(mode, () => saveToDisk(false, true));
+      } else {
+        wallet.setUseWithHardwareWalletEnabled(false);
+        const disabledRevision = wallet.getHardwareSettingsRevision();
+        try {
+          await saveToDisk(false, true);
+        } catch (error) {
+          if (wallet.getHardwareSettingsRevision() === disabledRevision) wallet.setUseWithHardwareWalletEnabled(previous);
+          throw error;
+        }
+      }
+    } catch (error: any) {
+      presentAlert({ message: error.message });
+    } finally {
+      setExternalSignerEnabled(wallet.useWithHardwareWalletEnabled());
+      setHardwareMode(wallet.getHardwareSigningMode());
+      signerChangePending.current = false;
+      setSavingSignerSettings(false);
+    }
+  };
 
   const changeStandardMode = async (enabled: boolean) => {
-    if (!(wallet instanceof WatchOnlyWallet) || modeChangePending.current) return;
+    if (!(wallet instanceof WatchOnlyWallet) || signerChangePending.current) return;
+    const revision = wallet.getHardwareSettingsRevision();
     const previous = wallet.getHardwareSigningMode();
     if (previous !== hardwareMode || enabled === standardSelected) {
       setHardwareMode(previous);
       return;
     }
     const next = enabled ? 'standard' : 'unified';
-    modeChangePending.current = true;
-    setSavingMode(true);
+    signerChangePending.current = true;
+    setSavingSignerSettings(true);
     try {
       if (
         enabled &&
@@ -96,23 +146,26 @@ const WalletDetails: React.FC = () => {
       )
         return;
       // Another screen may have changed the wallet while the confirmation was open.
-      if (wallet.getHardwareSigningMode() !== previous) return;
+      if (wallet.getHardwareSettingsRevision() !== revision || wallet.getHardwareSigningMode() !== previous) return;
+      wallet.setHardwareSigningMode(next);
+      const appliedRevision = wallet.getHardwareSettingsRevision();
       try {
-        wallet.setHardwareSigningMode(next);
         await saveToDisk(false, true);
-      } catch (error: any) {
-        if (wallet.getHardwareSigningMode() === next) wallet.setHardwareSigningMode(previous);
-        presentAlert({ message: error.message });
+      } catch (error) {
+        if (wallet.getHardwareSettingsRevision() === appliedRevision) wallet.setHardwareSigningMode(previous);
+        throw error;
       }
+    } catch (error: any) {
+      presentAlert({ message: error.message });
     } finally {
+      setExternalSignerEnabled(wallet.useWithHardwareWalletEnabled());
       setHardwareMode(wallet.getHardwareSigningMode());
-      modeChangePending.current = false;
-      setSavingMode(false);
+      signerChangePending.current = false;
+      setSavingSignerSettings(false);
     }
   };
 
   const standardHardwareUnavailable = wallet instanceof WatchOnlyWallet && wallet.isStandardHardwareSigningUnavailable();
-  const canUseStandardSignerOnce = wallet instanceof WatchOnlyWallet && wallet.canUseStandardSignerOnce();
   const [isBIP47Enabled, setIsBIP47Enabled] = useState<boolean>(wallet.isBIP47Enabled ? wallet.isBIP47Enabled() : false);
 
   const [isContactsVisible, setIsContactsVisible] = useState<boolean>(
@@ -763,27 +816,8 @@ const WalletDetails: React.FC = () => {
                   switch={{
                     value: externalSignerEnabled,
                     testID: 'XbtExternalSignerSwitch',
-                    onValueChange: async (enabled: boolean) => {
-                      if (
-                        enabled &&
-                        !(await confirm(
-                          'Enable XBT external signing',
-                          hardwareMode === 'standard'
-                            ? 'Use standard Native SegWit signing. Only coins with verified separation can be used. Your recovery phrase stays on the device.'
-                            : canUseStandardSignerOnce
-                              ? loc.wallets.unified_hardware_or_once
-                              : 'Your signing device must support this account’s Native SegWit or Taproot PSBTs with Unified Sighash 0x21. Ordinary BTC signatures will be rejected. Confirm that your device has compatible XBT firmware.',
-                        ))
-                      )
-                        return;
-                      try {
-                        wallet.setUseWithHardwareWalletEnabled(enabled);
-                        await saveToDisk();
-                        setExternalSignerEnabled(enabled);
-                      } catch (error: any) {
-                        presentAlert({ message: error.message });
-                      }
-                    },
+                    disabled: savingSignerSettings,
+                    onValueChange: changeExternalSigner,
                   }}
                   bottomDivider
                 />
@@ -804,7 +838,7 @@ const WalletDetails: React.FC = () => {
                       switch={{
                         value: standardSelected,
                         testID: 'XbtStandardHardwareSwitch',
-                        disabled: savingMode,
+                        disabled: savingSignerSettings,
                         onValueChange: changeStandardMode,
                       }}
                       bottomDivider={false}
@@ -817,7 +851,7 @@ const WalletDetails: React.FC = () => {
                       switch={{
                         value: !standardSelected,
                         testID: 'XbtUnifiedHardwareSwitch',
-                        disabled: savingMode,
+                        disabled: savingSignerSettings,
                         onValueChange: (enabled: boolean) => changeStandardMode(!enabled),
                       }}
                       bottomDivider
