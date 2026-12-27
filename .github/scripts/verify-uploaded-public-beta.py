@@ -1,136 +1,84 @@
 #!/usr/bin/env python3
-"""Verify an uploaded RedWallet package before the existing public tester distribution."""
-import json
+"""Verify both reviewed public dispatches and all six app gates before Apple access."""
 import os
 from pathlib import Path
-import runpy
-import subprocess
-import tempfile
+import re
+import sys
 
-REPO = 'romanmodin/RedWallet'
-PUBLIC = '758f56275df560d71a8e986d9381e4a7b58c8dc2'
-ORCHESTRATION = '03f1b3d78c704368901f242e3dd91a9eac96159b'
-# This historical combined run predates linked signing and upload receipts.
-LEGACY_RUN = '43379269059'
-SIGNING_RUN = '50534201849'
-UPLOAD_RUN = '50540402614'
-SIGNING_ATTEMPT = 1
-UPLOAD_ATTEMPT = 1
-GATE_RUNS = {
-    'CI_RUN_ID': '50497580273',
-    'IOS_RUN_ID': '50497580303',
-    'FUNDED_IOS_RUN_ID': '50503365464',
-    'LND_IOS_RUN_ID': '50497580254',
-    'HARDWARE_IOS_RUN_ID': '50503299267',
-}
-RELEASE_WORKFLOW = '.github/workflows/build-ios-approved-source.yml'
-gates = runpy.run_path(str(Path(__file__).with_name('verify-ios-release-gates.py')))
-handoff = runpy.run_path(str(Path(__file__).with_name('link-ios-upload-receipt.py')))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from public_parity.gate_bundle_policy import SOURCE, PRODUCTION
+from public_parity.public_handoff_policy import PATHS
+from public_parity.public_qualification import RUN_VARIABLES
+from public_parity.publisher_context import approved_paths
+from public_parity.publisher_transport import record_verified_digest
+from public_parity.receipt_policy import require, strict_equal, strict_json
 
-
-def api(path):
-    return json.loads(subprocess.check_output(['gh', 'api', path]))
-
-
-def latest_attempt(run_id, attempt):
-    endpoint = f'repos/{REPO}/actions/runs/{run_id}'
-    run = api(endpoint)
-    if (str(run['id']) != run_id or run['repository']['full_name'] != REPO or run['head_repository']['full_name'] != REPO
-            or run['head_sha'] != ORCHESTRATION or run['path'] != RELEASE_WORKFLOW
-            or run['event'] != 'workflow_dispatch' or run['head_branch'] != 'main'
-            or run['status'] != 'completed' or run['conclusion'] != 'success' or run['run_attempt'] != attempt):
-        raise ValueError('Protected release run differs from the reviewed successful attempt')
-    jobs = api(f'{endpoint}/attempts/{attempt}/jobs?per_page=100')['jobs']
-    return run, jobs
+# Release changes require a new reviewed commit. Never source these values from workflow input.
+APPROVED = {'source': '6e592d983cf6729aecef6decaecb206b5a95d557',
+ 'production': 'f240a643db722a8280440b31d220a64bbf06c3d35c5aa0d03270e5ca6ae9893f',
+ 'paths': 1189,
+ 'gate_runs': {'CI_RUN_ID': 51817738713,
+               'ANDROID_RUN_ID': 51817738717,
+               'IOS_RUN_ID': 51817738808,
+               'LND_IOS_RUN_ID': 51817738893,
+               'HARDWARE_IOS_RUN_ID': 51817954786,
+               'FUNDED_IOS_RUN_ID': 51818019361},
+ 'orchestration': '13d94ffe50a4c5152540a4bbf268cf13e24d2775',
+ 'expected_build': '1798351731',
+ 'reviewed_ipa': '380d5872e75c5d393c8c7e1b36349f1c81818fcf537ae027827b09a28c622b46',
+ 'signing_id': '52065715954',
+ 'upload_id': '52071871460',
+ 'signing_attempt': 1,
+ 'upload_attempt': 1,
+ 'reviewed_archives': [[17959842151,
+                        'sha256:9994b39675819f57d156234ce7a15e1803cf7b24a27f6e62681f709ecb7c5bb9'],
+                       [17960598519,
+                        'sha256:ee2b13139c74af60075718551732dbf90c09b3f1611fab3e8d77122c5bc44907']],
+ 'apple_build_id': '80e35505-d7a1-4db4-b079-3529c847cb2b'}
 
 
-def expect_job(jobs, name, conclusion, successful_steps=()):
-    matches = [j for j in jobs if j['name'] == name]
-    if len(matches) != 1 or matches[0]['status'] != 'completed' or matches[0]['conclusion'] != conclusion:
-        raise ValueError(f'Expected one completed {name} job with conclusion {conclusion}')
-    steps = matches[0].get('steps', [])
-    for label in successful_steps:
-        if [step['conclusion'] for step in steps if step['name'] == label] != ['success']:
-            raise ValueError(f'The {name} job must have completed {label}')
-
-
-def signing_receipt(run_id):
-    with tempfile.TemporaryDirectory() as directory:
-        subprocess.run(['gh', 'run', 'download', run_id, '--repo', REPO, '--name', 'ios-build-verification',
-                        '--dir', directory], check=True)
-        return json.loads((Path(directory) / 'ios-ipa-verification.json').read_text())
-
-
-def verify_handoff(receipt, signing_run, signing_attempt, upload_run, upload_attempt):
-    _, jobs = latest_attempt(upload_run, upload_attempt)
-    expect_job(jobs, 'testflight-upload', 'success', ('Save package verification receipt', 'Upload to TestFlight'))
-    if signing_run == upload_run == LEGACY_RUN:
-        if signing_attempt != 1 or upload_attempt != 1:
-            raise ValueError('The reviewed historical release used its first attempt')
-        expect_job(jobs, 'build', 'success', ('Save signing verification receipt',))
-        return
-    if signing_run != upload_run:
-        expect_job(jobs, 'build', 'skipped')
-        _, signed_jobs = latest_attempt(signing_run, signing_attempt)
-        expect_job(signed_jobs, 'build', 'success', ('Save signing verification receipt',))
-        expect_job(signed_jobs, 'testflight-upload', 'skipped')
-    original = signing_receipt(signing_run)
-    if signing_run == upload_run:
-        handoff['combined_signing_attempt'](original, upload_run, upload_attempt, ORCHESTRATION, str(signing_attempt))
-    expected = handoff['link_receipts'](original, receipt, signing_run, upload_run, PUBLIC, ORCHESTRATION,
-                                        signing_attempt, upload_attempt)
-    # The uploaded artifact must already contain the exact, reviewed run IDs and attempts.
-    if (expected != receipt or type(receipt.get('sourceRunAttempt')) is not int
-            or type(receipt.get('uploadRunAttempt')) is not int):
-        raise ValueError('Upload receipt does not record the reviewed signing and upload attempts')
-
-
-def qualification(run_ids, *, legacy):
-    required = gates['required_gates'](mainnet=True, tor_smoke=not legacy,
-                                       tor_fee_unit=not legacy, standard_hardware=not legacy)
-    if set(run_ids) != {variable for variable, _, _ in required}:
-        raise ValueError('The reviewed gate run IDs must cover the full release policy')
-    results = []
-    for variable, workflow, required_jobs in required:
-        run_id = run_ids[variable]
-        endpoint = f'repos/{REPO}/actions/runs/{run_id}'
-        run = api(endpoint)
-        if str(run['id']) != run_id:
-            raise ValueError('Qualification run ID differs from the reviewed run')
-        jobs = api(f"{endpoint}/attempts/{run['run_attempt']}/jobs?per_page=100")['jobs']
-        results.append(gates['validate_gate'](run, jobs, PUBLIC, workflow, required_jobs))
-    return results
+def validate_release(pins):
+    require(type(pins) is dict and set(pins) == {
+        "source", "production", "paths", "gate_runs", "orchestration", "reviewed_ipa",
+        "expected_build", "signing_id", "signing_attempt", "upload_id", "upload_attempt",
+        "reviewed_archives", "apple_build_id",
+    }, "Missing or unexpected public release pins")
+    require(pins["source"] == SOURCE and pins["production"] == PRODUCTION
+            and strict_equal(pins["paths"], PATHS) and strict_equal(pins["gate_runs"], RUN_VARIABLES),
+            "Release differs from approved production source or qualification")
+    require(re.fullmatch("[a-f0-9]{40}", pins["orchestration"])
+            and re.fullmatch("[a-f0-9]{64}", pins["reviewed_ipa"])
+            and re.fullmatch("[1-9][0-9]*", pins["expected_build"]),
+            "Invalid workflow revision, IPA digest or build")
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", pins["apple_build_id"]),
+            "Invalid Apple build identity")
+    approved_paths(pins)
+    ids = {pins["signing_id"], pins["upload_id"]}
+    require(len(ids) == 2 and not ids.intersection(map(str, RUN_VARIABLES.values())),
+            "Expected two distinct release runs separate from qualification")
+    require(len({value for _, value in pins["reviewed_archives"]}) == 2,
+            "Expected distinct signing and upload receipt archives")
 
 
 def main():
-    if os.environ['UPLOAD_RUN_ID'] != UPLOAD_RUN:
-        raise ValueError('Only the reviewed upload run is authorized')
-    receipt = json.loads(Path(os.environ['UPLOAD_RECEIPT_PATH']).read_text())
-    verify_handoff(receipt, SIGNING_RUN, SIGNING_ATTEMPT, UPLOAD_RUN, UPLOAD_ATTEMPT)
-    gate_receipts = qualification(GATE_RUNS, legacy=SIGNING_RUN == UPLOAD_RUN == LEGACY_RUN)
-    expected = {
-        'lightningNetwork': 'mainnet',
-        'keystoneScope': 'standard',
-        'ipaSha256': 'c7e21e0aa17653dec09d8fd3549f5322c8d16b305e6067edd192941d9d7f638f',
-        'publicSourceCommit': PUBLIC,
-        'sourceCommit': PUBLIC,
-        'orchestrationCommit': ORCHESTRATION,
-        'productionTreeSha256': '7a4011496796c3177c686e01e8e0aae962eba28001f14f251f459e4ede976c76',
-        'productionPathCount': 1188,
-        'signatureVerification': 'passed',
-        'sourceMappingVerification': 'passed',
-    }
-    if any(receipt.get(key) != value for key, value in expected.items()):
-        raise ValueError('Uploaded package differs from the reviewed package')
-    if receipt['qualification']['sourceCommit'] != PUBLIC or receipt['qualification']['gates'] != gate_receipts:
-        raise ValueError('Package qualification differs from the current gate attempts')
-    bundles = receipt['bundles']
-    if len(bundles) != 2 or {b['bundleId'] for b in bundles} != {'com.romanmodin.redwallet', 'com.romanmodin.redwallet.Stickers'}:
-        raise ValueError('Unexpected app or extension')
-    if any(b['version'] != '8.0.1' or b['build'] != '1797711336' or b['architectures'] != ['arm64'] for b in bundles):
-        raise ValueError('Wrong iPhone package')
-    print('PASS: uploaded IPA, exact production source, and completed iOS/software gates verified')
+    validate_release(APPROVED)
+    require(os.environ.get("UPLOAD_RUN_ID") == APPROVED["upload_id"], "Workflow upload pin mismatch")
+    if sys.argv[1:] == ["--check-pins"]:
+        data = sys.stdin.buffer.read(4097)
+        require(0 < len(data) <= 4096, "Missing or oversized publisher configuration")
+        expected = {
+            "app": "6817118871", "bundle": "com.romanmodin.redwallet", "version": "8.0.1",
+            "group": "463ff340-3283-4f17-949d-39c7aa929da2", "groupName": "RedWallet Early Testers",
+            "publicLink": "https://testflight.apple.com/join/UuExh5RP",
+            "build": APPROVED["expected_build"], "appleBuild": APPROVED["apple_build_id"],
+            "source": SOURCE, "ipa": APPROVED["reviewed_ipa"], "uploadRun": APPROVED["upload_id"],
+            "orchestration": APPROVED["orchestration"],
+        }
+        require(strict_equal(strict_json(data), expected), "Publisher identity or audience mismatch")
+        return
+    require(len(sys.argv) == 1, "Unexpected publisher arguments")
+    record_verified_digest(os.environ, APPROVED)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

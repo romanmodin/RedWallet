@@ -2,6 +2,7 @@ name: Release verified RedWallet build to public TestFlight
 "on":
   pull_request:
     paths:
+      - ".github/scripts/public_parity/*.py"
       - ".github/scripts/publish-redwallet-public-beta.mjs"
       - ".github/scripts/test-publish-redwallet-public-beta.mjs"
       - ".github/scripts/verify-uploaded-public-beta.py"
@@ -13,6 +14,8 @@ permissions:
 concurrency:
   group: redwallet-verified-public-beta
   cancel-in-progress: false
+env:
+  UPLOAD_RUN_ID: "52071871460"
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -27,7 +30,10 @@ jobs:
           node-version: 24
       - run: |
           node --test .github/scripts/test-publish-redwallet-public-beta.mjs
+          python3 -I -m unittest discover -s .github/scripts/public_parity -t .github/scripts -p test_publisher.py
           python3 -m py_compile .github/scripts/verify-uploaded-public-beta.py
+          node --input-type=module -e 'import { RELEASE } from "./.github/scripts/publish-redwallet-public-beta.mjs"; process.stdout.write(JSON.stringify(RELEASE))' |
+            python3 -I .github/scripts/verify-uploaded-public-beta.py --check-pins
   publish:
     needs: verify
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
@@ -35,7 +41,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      UPLOAD_RUN_ID: "50540402614"
       UPLOAD_RECEIPT_PATH: ${{ github.workspace }}/upload-receipt/ios-ipa-verification.json
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -49,14 +54,16 @@ jobs:
         with:
           name: ios-ipa-verification
           path: upload-receipt
-          run-id: "50540402614"
+          run-id: ${{ env.UPLOAD_RUN_ID }}
           github-token: ${{ github.token }}
       - name: Verify existing uploaded package and completed native gates
         env:
           GH_TOKEN: ${{ github.token }}
+        id: verified
         run: python3 -I .github/scripts/verify-uploaded-public-beta.py
       - name: Publish only the verified build to the existing public group
         env:
+          VERIFIED_RECEIPT_SHA256: ${{ steps.verified.outputs.verified_receipt_sha256 }}
           APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
         run: node .github/scripts/publish-redwallet-public-beta.mjs
       - name: Save public TestFlight status

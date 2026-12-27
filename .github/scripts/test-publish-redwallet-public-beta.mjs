@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RELEASE as R, apiClient, verifyReceipt, publish } from "./publish-redwallet-public-beta.mjs";
+import { RELEASE as R, apiClient, verifyReceipt, verifiedInput, publish } from "./publish-redwallet-public-beta.mjs";
 
 function fixture(options = {}) {
   const state = { assigned: false, auto: false, external: "READY_FOR_BETA_SUBMISSION", review: null, ...options };
@@ -18,7 +19,8 @@ function fixture(options = {}) {
   const info = () => ({
     data: { type: "builds", id: R.appleBuild, attributes: { version: R.build, processingState: "VALID",
       expired: false, usesNonExemptEncryption: false, buildAudienceType: "APP_STORE_ELIGIBLE", ...state.buildAttributes },
-      relationships: { app: { data: { id: R.app } }, preReleaseVersion: { data: { id: "version-1" } },
+      relationships: { betaGroups: { data: state.assigned ? [{ type: "betaGroups", id: R.group }] : [] },
+        app: { data: { id: R.app } }, preReleaseVersion: { data: { id: "version-1" } },
         buildBetaDetail: { data: { id: "detail-1" } }, betaAppReviewSubmission: { data: state.review ? { id: "review-1" } : null } } },
     included: [
       { id: "version-1", type: "preReleaseVersions", attributes: { version: R.version, platform: "IOS" } },
@@ -175,4 +177,129 @@ test("standard build ready for internal testing can target only the existing ext
   assert.equal(result.groupAssigned, true);
   assert.equal(result.status, "APPLE_BETA_REVIEW_PENDING");
   assert.deepEqual(f.writes[0].payload, { data: [{ type: "betaGroups", id: R.group }] });
+});
+
+function runWithSnapshots(f, change) {
+  let reads = 0;
+  return publish(async (method, path, ...args) => {
+    const reply = await f.api(method, path, ...args);
+    if (method === "GET" && path === "/v1/builds/" + R.appleBuild) change(reply, ++reads);
+    return reply;
+  }, f.receipt, R.uploadRun);
+}
+
+for (const [name, mutate] of [
+  ["other group", b => b.included.push({ type: "betaGroups", id: "unrelated" })],
+  ["duplicate group", b => b.included.push({ type: "betaGroups", id: R.group })],
+  ["internal group", b => { b.included.find(x => x.type === "betaGroups").attributes.isInternalGroup = true; }],
+  ["incomplete membership", b => { b.data.relationships.betaGroups = { links: { next: "next" } }; }],
+  ["wrong count", b => { b.data.relationships.betaGroups = { meta: { paging: { total: 2 } } }; }],
+  ["unmatched relationship", b => { b.data.relationships.betaGroups = { data: [{ type: "betaGroups", id: "different" }] }; }],
+  ["empty relationship", b => { b.data.relationships.betaGroups = { data: [] }; }],
+  ["missing group linkage", b => { delete b.data.relationships.betaGroups; }],
+  ["changed invite", b => { b.included.find(x => x.type === "betaGroups").attributes.publicLink = "different"; }],
+  ["malformed relationship", b => { b.data.relationships.betaGroups = { data: null }; }]
+]) {
+  test("reject " + name + " before enabling release or notifying testers", async () => {
+    const f = fixture({ assigned: true, external: "READY_FOR_BETA_TESTING", review: "APPROVED" });
+    await assert.rejects(runWithSnapshots(f, mutate));
+    assert.equal(f.writes.length, 0);
+  });
+}
+
+test("do not add the public group to a build already assigned elsewhere", async () => {
+  const f = fixture();
+  await assert.rejects(runWithSnapshots(f, b => b.included.push({ type: "betaGroups", id: "other" })));
+  assert.equal(f.writes.length, 0);
+});
+
+test("do not claim public availability if the build has another audience", async () => {
+  const f = fixture({ assigned: true, external: "IN_BETA_TESTING", review: "APPROVED" });
+  await assert.rejects(runWithSnapshots(f, b => b.included.push({ type: "betaGroups", id: "other" })));
+  assert.equal(f.writes.length, 0);
+});
+
+test("stop after the automatic notification change if assignment disappears", async () => {
+  const f = fixture({ assigned: true });
+  await assert.rejects(runWithSnapshots(f, (b, n) => {
+    if (n > 1) {
+      b.included = b.included.filter(x => x.type !== "betaGroups");
+      b.data.relationships.betaGroups.data = [];
+    }
+  }));
+  assert.deepEqual(f.writes.map(x => x.method), ["PATCH"]);
+});
+
+test("matching exact membership can transition from empty to assigned", async () => {
+  const f = fixture();
+  const result = await runWithSnapshots(f, b => {
+    const data = b.included.filter(x => x.type === "betaGroups").map(({ type, id }) => ({ type, id }));
+    b.data.relationships.betaGroups = { data, meta: { paging: { total: data.length } } };
+  });
+  assert.equal(result.status, "APPLE_BETA_REVIEW_PENDING");
+  assert.equal(result.groupAssigned, true);
+});
+
+test("stop if another complete membership appears after enabling auto notifications", async () => {
+  const f = fixture({ assigned: true });
+  await assert.rejects(runWithSnapshots(f, (b, n) => {
+    if (n > 1) {
+      const other = { type: "betaGroups", id: "other" };
+      b.included.push(other);
+      b.data.relationships.betaGroups.data.push(other);
+    }
+  }));
+  assert.deepEqual(f.writes.map(x => x.method), ["PATCH"]);
+});
+
+for (const [name, mutate] of [
+  ["missing review resource", b => { b.data.relationships.betaAppReviewSubmission.data = { id: "previous" }; }],
+  ["incomplete review linkage", b => { delete b.data.relationships.betaAppReviewSubmission; }],
+  ["ambiguous beta detail", b => b.included.push({ type: "buildBetaDetails", id: "other" })],
+  ["ambiguous version", b => b.included.push({ type: "preReleaseVersions", id: "other" })],
+  ["unknown notification flag", b => { delete b.included.find(x => x.type === "buildBetaDetails").attributes.autoNotifyEnabled; }],
+  ["unexpected assignment count", b => { b.data.relationships.betaGroups.meta = { paging: { total: 2 } }; }],
+  ["partial group page", b => { b.data.relationships.betaGroups.links = { next: "next" }; }]
+]) {
+  test("stop before any write on " + name, async () => {
+    const f = fixture({ assigned: true });
+    await assert.rejects(runWithSnapshots(f, mutate));
+    assert.equal(f.writes.length, 0);
+  });
+}
+
+for (const [name, mutate] of [
+  ["no longer ready", b => { b.included.find(x => x.type === "buildBetaDetails").attributes.internalBuildState = "PROCESSING"; }],
+  ["unsupported state", b => { b.included.find(x => x.type === "buildBetaDetails").attributes.externalBuildState = "INVALID"; }],
+  ["rejected review", b => {
+    b.data.relationships.betaAppReviewSubmission.data = { id: "rejected" };
+    b.included.push({ type: "betaAppReviewSubmissions", id: "rejected", attributes: { betaReviewState: "REJECTED" } });
+  }]
+]) {
+  test("stop after assignment if build is " + name, async () => {
+    const f = fixture();
+    await assert.rejects(runWithSnapshots(f, (b, n) => { if (n > 1) mutate(b); }));
+    assert.deepEqual(f.writes.map(x => x.path), ["/v1/builds/" + R.appleBuild + "/relationships/betaGroups"]);
+  });
+}
+
+test("accept only the exact preflight bytes before Apple authentication", () => {
+  const item = { ...fixture().receipt, publicProtectedHardware: "enabled",
+    sourceRunId: "71", uploadRunId: R.uploadRun, sourceRunAttempt: 2, uploadRunAttempt: 1 };
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+  const bytes = Buffer.from(JSON.stringify(item));
+  const digest = hash(bytes);
+  assert.deepEqual(verifiedInput(bytes, digest, R.uploadRun), item);
+  for (const invalid of [undefined, "", "0".repeat(64), digest.toUpperCase()]) {
+    assert.throws(() => verifiedInput(bytes, invalid, R.uploadRun), /digest/);
+  }
+  assert.throws(() => verifiedInput(Buffer.concat([bytes, Buffer.from(" ")]), digest, R.uploadRun), /digest/);
+  const huge = Buffer.alloc(1048577);
+  assert.throws(() => verifiedInput(huge, hash(huge), R.uploadRun), /digest/);
+  for (const mutation of [{ publicProtectedHardware: "disabled" }, { uploadRunId: R.uploadRun + "0" },
+    { sourceRunId: R.uploadRun }, { sourceRunId: 71 }, { sourceRunAttempt: 0 }, { uploadRunAttempt: true },
+    { uploadRunAttempt: "1" }, { keystoneScope: "internal-testing" }, { ipaSha256: "changed" }]) {
+    const bad = Buffer.from(JSON.stringify({ ...item, ...mutation }));
+    assert.throws(() => verifiedInput(bad, hash(bad), R.uploadRun), /Wrong/);
+  }
 });
