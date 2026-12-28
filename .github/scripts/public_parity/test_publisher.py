@@ -105,6 +105,7 @@ class PublisherTests(unittest.TestCase):
             ]:
                 with patch.object(obj, field, value), self.assertRaisesRegex(ValueError, "separately reviewed"):
                     main()
-            with patch.dict(main.__globals__, ACTIVE_EVIDENCE_SHA256="a"*64), self.assertRaises(ValueError):
+            with patch.dict(main.__globals__, ACTIVE_EVIDENCE_SHA256="a"*64), \
+                    self.assertRaisesRegex(ValueError, "separately reviewed"):
                 main()
             record.assert_not_called()
