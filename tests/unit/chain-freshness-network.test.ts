@@ -1,6 +1,6 @@
 import * as Electrum from '../../blue_modules/BlueElectrum';
 import DefaultPreference from 'react-native-default-preference';
-import { checkChain, setHomeReference } from '../../blue_modules/chain-freshness';
+import { checkChain, setHomeReference, saveExplorer, getExplorer, LAZARUS, KILOMBINO } from '../../blue_modules/chain-freshness';
 import { XBT_MAINNET_CHECKPOINT_HEADER } from '../../class/xbt/electrum-checkpoint';
 
 jest.mock('../../blue_modules/BlueElectrum', () => ({
@@ -47,11 +47,11 @@ beforeEach(() => {
       if (!current) throw new Error('changed');
     },
   }));
-  (DefaultPreference.get as jest.Mock).mockImplementation(async () => home);
+  (DefaultPreference.get as jest.Mock).mockImplementation(async (key: string) => (key === 'chain_home_reference_v1' ? home : undefined));
   global.fetch = jest.fn(async (input: any) => {
     const url = String(input);
     requested.push(url);
-    if (url.startsWith('https://mempool.guide') && publicOffline) throw new Error('offline');
+    if (url.startsWith('https://mempool.lazarus-xbt.xyz') && publicOffline) throw new Error('offline');
     let body: string;
     if (url.startsWith('https://home.example/chain')) {
       const h = Number(new URL(url).searchParams.get('height'));
@@ -74,7 +74,7 @@ describe('chain reference read isolation', () => {
     const result = await checkChain();
     expect(result).toMatchObject({
       state: 'verified',
-      source: 'mempool.guide',
+      source: 'mempool.lazarus-xbt.xyz',
       serverLabel: 'Fulcrum',
     });
     expect(requested).toHaveLength(5);
@@ -154,3 +154,29 @@ describe('chain reference read isolation', () => {
     );
   });
 });
+
+it('uses only the saved explorer for every public request and restores Lazarus on clear', async () => {
+  let saved: string | undefined;
+  (DefaultPreference.set as jest.Mock).mockImplementation(async (_key, value) => {
+    saved = value;
+  });
+  (DefaultPreference.get as jest.Mock).mockImplementation(async key => (key === 'chain_public_reference_v1' ? saved : undefined));
+  expect(await getExplorer()).toBe(LAZARUS);
+  await saveExplorer(KILOMBINO + '/api/');
+  expect(await checkChain()).toMatchObject({
+    state: 'verified',
+    source: 'mempool.kilombino.com',
+  });
+  expect(requested).toHaveLength(5);
+  expect(requested.every(url => url.startsWith(KILOMBINO + '/api/') && !url.includes('/api/api/'))).toBe(true);
+  await saveExplorer('https://example.org/xbt/');
+  expect(await getExplorer()).toBe('https://example.org/xbt');
+  expect(await saveExplorer('')).toBe(LAZARUS);
+});
+it.each(['http://example.org', 'https://user:password@example.org', 'https://example.org/?key=1', 'https://example.org/#fragment'])(
+  'rejects unsafe reference %s',
+  async value => {
+    await expect(saveExplorer(value)).rejects.toThrow();
+    expect(DefaultPreference.set).not.toHaveBeenCalled();
+  },
+);
