@@ -1,11 +1,12 @@
 // Offline transports for the dedicated simulator bundle only.
 import { Transaction, crypto } from 'bitcoinjs-lib';
 import { fixture } from '../../helpers/mined-ancestry-fixture';
+import { SeparationEvidenceError } from '../../../class/xbt/separation-error';
 import { XBT_MAINNET_CHECKPOINT_HEADER } from '../../../class/xbt/electrum-checkpoint';
 import { SEPARATION_EVIDENCE, SEPARATION_ANCHOR, validateSeparationRequest } from '../../../class/xbt/separation-http-policy';
 
 export const chain = fixture();
-export const state = { parents: [], submitted: [], rewardReads: 0, depth: 100 };
+export const state = { parents: [], submitted: [], rewardReads: 0, depth: 100, failNext: false, injectedFailures: 0 };
 const { anchor, canonical, proof } = chain;
 const tip = Buffer.alloc(80);
 tip.writeUInt32LE(2_000_000_000, 68);
@@ -13,6 +14,11 @@ const tipHash = Buffer.from(crypto.hash256(tip)).reverse().toString('hex');
 
 export async function getSeparationHTTPResponse(url, limit, signal) {
   validateSeparationRequest(url, limit);
+  if (state.failNext) {
+    state.failNext = false;
+    state.injectedFailures++;
+    throw new SeparationEvidenceError('TRANSPORT');
+  }
   if (signal.aborted) throw new Error('Proof read canceled');
   const base = url.startsWith(SEPARATION_EVIDENCE + '/') ? SEPARATION_EVIDENCE : SEPARATION_ANCHOR;
   const path = url.slice(base.length);

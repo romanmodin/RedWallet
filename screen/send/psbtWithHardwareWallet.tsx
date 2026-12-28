@@ -14,7 +14,7 @@ import { DynamicQRCode } from '../../components/DynamicQRCode';
 import SaveFileButton from '../../components/SaveFileButton';
 import { SecondButton } from '../../components/SecondButton';
 import { useTheme } from '../../components/themes';
-import { authorizeInForeground } from '../../blue_modules/foreground-authorization';
+import { authorizeInForeground, watchForegroundReview } from '../../blue_modules/foreground-authorization';
 import { useBiometrics, unlockWithBiometrics } from '../../hooks/useBiometrics';
 import loc from '../../loc';
 import { useStorage } from '../../hooks/context/useStorage';
@@ -156,6 +156,7 @@ const PsbtWithHardwareWallet = () => {
     if (unknownOutcome || isLoading) return;
     setIsLoading(true);
     let removeOneSendListeners: (() => void) | undefined;
+    let protectedReview: ReturnType<typeof watchForegroundReview> | undefined;
     try {
       const request = psbt;
       if (!txHex || !request) throw new Error('No reviewed signing request available');
@@ -172,12 +173,18 @@ const PsbtWithHardwareWallet = () => {
           appState.remove();
         };
       }
+      if (!isBtcWallet(wallet) && !initiallySkippedReplayCheck.current) {
+        protectedReview = watchForegroundReview(
+          () => navigation.isFocused(),
+          invalidate => navigation.addListener('blur', invalidate),
+        );
+        if (!protectedReview.isReady()) throw new Error(loc.send.no_tx_signing_in_progress);
+      }
       const isBiometricsEnabled = await isBiometricUseCapableAndEnabled();
       if (isBiometricsEnabled) {
-        const approved =
-          isBtcWallet(wallet) || skippedReplayCheck
-            ? await authorizeInForeground(unlockWithBiometrics, () => navigation.isFocused())
-            : await unlockWithBiometrics();
+        const approved = await authorizeInForeground(unlockWithBiometrics, () =>
+          protectedReview ? protectedReview.isCurrent() : navigation.isFocused(),
+        );
         if (!approved) {
           setIsLoading(false);
           return;
@@ -223,6 +230,9 @@ const PsbtWithHardwareWallet = () => {
         wallet.cancelStandardSignerOnce(request);
         throw new Error(loc.send.no_tx_signing_in_progress);
       }
+      // Protected evidence checks require an active, current review. Never
+      // revive the attempt after a background or navigation exit.
+      if (protectedReview && !protectedReview.isReady()) throw new Error(loc.send.no_tx_signing_in_progress);
       const result = await wallet.broadcastTx(txHex);
       if (result) {
         setIsLoading(false);
@@ -251,6 +261,7 @@ const PsbtWithHardwareWallet = () => {
       const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
       presentAlert({ message });
     } finally {
+      protectedReview?.dispose();
       removeOneSendListeners?.();
     }
   };

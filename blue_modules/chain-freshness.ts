@@ -5,7 +5,40 @@ import { assessChain, ChainStatus, ReferenceResult, serverLabel, validateReferen
 import { isXbtMainnetCheckpointHeader, XBT_MAINNET_CHECKPOINT_HEIGHT } from '../class/xbt/electrum-checkpoint';
 
 const HOME_REFERENCE_KEY = 'chain_home_reference_v1';
-const PUBLIC_BASE = 'https://mempool.guide/api/';
+export const LAZARUS = 'https://mempool.lazarus-xbt.xyz';
+export const KILOMBINO = 'https://mempool.kilombino.com';
+const PUBLIC_KEY = 'chain_public_reference_v1';
+const changes = new Set<() => void>();
+
+export function onExplorerChange(callback: () => void) {
+  changes.add(callback);
+  return () => changes.delete(callback);
+}
+
+function explorerUrl(value: string): string {
+  const input = value.trim() || LAZARUS;
+  if (!/^https:\/\//i.test(input) || /[?#\\\s]/.test(input))
+    throw new Error('Enter an HTTPS explorer URL without query parameters or fragments.');
+  return validateReferenceUrl(input)
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+}
+
+export async function getExplorer(): Promise<string> {
+  await DefaultPreference.setName(GROUP_IO_BLUEWALLET);
+  const saved = await DefaultPreference.get(PUBLIC_KEY);
+  if (saved == null) return LAZARUS;
+  if (typeof saved !== 'string') throw new Error('Invalid saved explorer URL.');
+  return explorerUrl(saved);
+}
+
+export async function saveExplorer(value: string): Promise<string> {
+  const url = explorerUrl(value);
+  await DefaultPreference.setName(GROUP_IO_BLUEWALLET);
+  await DefaultPreference.set(PUBLIC_KEY, url);
+  changes.forEach(callback => callback());
+  return url;
+}
 const HTTP_TIMEOUT_MS = 8000;
 
 async function text(url: string): Promise<string> {
@@ -80,21 +113,20 @@ export async function checkChain(previous?: ChainStatus): Promise<ChainStatus> {
     const tip = await reader.tip();
     const height = validHeight(tip.height);
     const publicRead = async (): Promise<ReferenceResult> => {
-      const publicHeight = validHeight(await text(`${PUBLIC_BASE}blocks/tip/height`));
-      const checkpointHash = await text(`${PUBLIC_BASE}block-height/${XBT_MAINNET_CHECKPOINT_HEIGHT}`);
+      const explorer = await getExplorer();
+      const api = explorer + '/api/';
+      const publicHeight = validHeight(await text(`${api}blocks/tip/height`));
+      const checkpointHash = await text(`${api}block-height/${XBT_MAINNET_CHECKPOINT_HEIGHT}`);
       if (!/^[0-9a-f]{64}$/i.test(checkpointHash)) throw new Error('Invalid checkpoint hash');
-      const checkpoint = await text(`${PUBLIC_BASE}block/${checkpointHash}/header`);
+      const checkpoint = await text(`${api}block/${checkpointHash}/header`);
       if (!isXbtMainnetCheckpointHeader(checkpoint)) throw new Error('Reference is not XBT');
       const comparisonHeight = Math.max(XBT_MAINNET_CHECKPOINT_HEIGHT, Math.min(height, publicHeight) - 6);
-      const hash = await text(`${PUBLIC_BASE}block-height/${comparisonHeight}`);
+      const hash = await text(`${api}block-height/${comparisonHeight}`);
       if (!/^[0-9a-f]{64}$/i.test(hash)) throw new Error('Invalid reference block hash');
-      const [referenceHeader, localHeader] = await Promise.all([
-        text(`${PUBLIC_BASE}block/${hash}/header`),
-        reader.header(comparisonHeight),
-      ]);
+      const [referenceHeader, localHeader] = await Promise.all([text(`${api}block/${hash}/header`), reader.header(comparisonHeight)]);
       if (!/^[0-9a-f]{328}$/i.test(referenceHeader)) throw new Error('Invalid XBT reference header');
       return {
-        source: 'mempool.guide',
+        source: new URL(explorer).host,
         height: publicHeight,
         comparisonHeight,
         matches: referenceHeader.toLowerCase() === localHeader.toLowerCase(),

@@ -29,3 +29,26 @@ export async function authorizeInForeground(authorize: () => Promise<boolean>, i
     subscription.remove();
   }
 }
+
+/** Track a single foreground review through subsequent asynchronous UI work. */
+export function watchForegroundReview(isFocused: () => boolean, subscribeBlur: (invalidate: () => void) => () => void) {
+  let invalidated = !isFocused() || AppState.currentState !== 'active';
+  const invalidate = () => {
+    invalidated = true;
+  };
+  const subscription = AppState.addEventListener('change', state => {
+    // Temporary iOS biometric/system UI inactivity is not a background exit.
+    if (state !== 'active' && state !== 'inactive') invalidate();
+  });
+  const removeBlur = subscribeBlur(invalidate);
+  const isCurrent = () => !invalidated && isFocused();
+  return {
+    isCurrent,
+    isReady: () => isCurrent() && AppState.currentState === 'active',
+    dispose: () => {
+      invalidate();
+      removeBlur();
+      subscription.remove();
+    },
+  };
+}

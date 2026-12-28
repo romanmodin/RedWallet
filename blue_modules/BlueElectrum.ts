@@ -6,6 +6,7 @@ import {
   assertStandardHardwareResult,
   requestFundingInputs,
   verifyStandardHardwareFunding,
+  type ExclusiveAncestry,
 } from '../class/xbt/standard-hardware';
 import { Psbt } from 'bitcoinjs-lib';
 import { validateBackupServers, serverKey } from '../class/xbt/server-backups';
@@ -1945,6 +1946,7 @@ export async function broadcastStandardHardware(
   assertStillAuthorized: () => void,
   skipReplayCheck = false,
   wallet?: WatchOnlyWallet,
+  knownExclusive?: ExclusiveAncestry,
 ): Promise<string> {
   const client = mainClient;
   const generation = disconnectGeneration;
@@ -1984,10 +1986,10 @@ export async function broadcastStandardHardware(
       exclusive: skipReplayCheck ? undefined : (point, path, height) => verifyPublicExclusiveSeparation(point, path, height, assertCurrent),
     },
     skipReplayCheck,
+    knownExclusive,
   );
   assertCurrent();
-  if (!skipReplayCheck) return client.blockchainTransaction_broadcast(hex);
-
+  // Both protected and one-send paths use the same bounded, single submission.
   let returnedId: string;
   try {
     returnedId = await boundedRequest<string>(client.blockchainTransaction_broadcast(hex), 20000);

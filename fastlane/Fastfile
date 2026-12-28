@@ -1175,6 +1175,9 @@ end
           export_options["testFlightInternalTestingOnly"] = true
         end
         scope = internal_keystone ? "internal-testing" : "standard"
+        public_protected = options[:public_protected_keystone].to_s == "true"
+        UI.user_error!("Public protected capability requires standard scope") if internal_keystone && public_protected
+        protected_capability = public_protected ? "enabled" : "disabled"
         build_ios_app(
           scheme: "BlueWallet",
           workspace: workspace_path,
@@ -1183,7 +1186,7 @@ end
           output_directory: ipa_directory,
           output_name: ipa_name,
           buildlog_path: File.join(project_root, "ios", "build_logs"),
-          xcargs: "DEVELOPMENT_TEAM=#{ENV['TEAM_ID']} REDWALLET_KEYSTONE_SCOPE=#{scope}"
+          xcargs: "DEVELOPMENT_TEAM=#{ENV['TEAM_ID']} REDWALLET_KEYSTONE_SCOPE=#{scope} REDWALLET_PUBLIC_PROTECTED_HARDWARE=#{protected_capability}"
           # Removed explicit destination - let Xcode determine the best destination for release builds
         )
         

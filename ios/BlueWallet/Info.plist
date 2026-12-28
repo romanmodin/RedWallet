@@ -15,6 +15,8 @@
 	<string>en</string>
 	<key>RedWalletKeystoneScope</key>
 	<string>$(REDWALLET_KEYSTONE_SCOPE)</string>
+	<key>RedWalletPublicProtectedHardware</key>
+	<string>$(REDWALLET_PUBLIC_PROTECTED_HARDWARE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>RedWallet</string>
 	<key>CFBundleDocumentTypes</key>

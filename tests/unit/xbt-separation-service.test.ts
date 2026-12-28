@@ -77,23 +77,23 @@ afterEach(() => {
 it('checks complete proof against both current chain views and rechecks anchors', async () => {
   const f = fixture();
   await verifyPublicFundingSeparation([f.parent], () => {});
-  expect(f.calls.filter((url) => url.includes('mempool.space') && url.endsWith('/block-height/1000000'))).toHaveLength(2);
-  expect(f.calls.every((url) => !url.includes('/address/') && !url.includes('xpub') && !url.includes('psbt'))).toBe(true);
+  expect(f.calls.filter(url => url.includes('mempool.space') && url.endsWith('/block-height/1000000'))).toHaveLength(2);
+  expect(f.calls.every(url => !url.includes('/address/') && !url.includes('xpub') && !url.includes('psbt'))).toBe(true);
 });
 it('checks the header at the common tip before and after collecting proofs', async () => {
   const f = fixture();
   await verifyPublicFundingSeparation([f.parent], () => {});
-  expect(f.calls.filter((url) => url.endsWith('/block/' + tipHash + '/header'))).toHaveLength(2);
+  expect(f.calls.filter(url => url.endsWith('/block/' + tipHash + '/header'))).toHaveLength(2);
 });
 
 it('rejects different block hashes at the same tip height', async () => {
   const f = fixture();
   f.rewrite((url, value) => (url.includes('mempool.space') && url.endsWith('/block-height/1000005') ? '11'.repeat(32) : value));
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
-  expect(f.calls.some((url) => url.includes('/outspend/'))).toBe(false);
+  expect(f.calls.some(url => url.includes('/outspend/'))).toBe(false);
 });
 
-it.each(['00'.repeat(80), '00'.repeat(79), 'zz'.repeat(80)])('rejects an invalid tip header on recheck %#', async (header) => {
+it.each(['00'.repeat(80), '00'.repeat(79), 'zz'.repeat(80)])('rejects an invalid tip header on recheck %#', async header => {
   const f = fixture();
   let reads = 0;
   f.rewrite((url, value) => (url.endsWith('/block/' + tipHash + '/header') && ++reads === 2 ? header : value));
@@ -118,7 +118,7 @@ it('rejects a wrong chain before any transaction lookup', async () => {
   const f = fixture();
   f.rewrite((url, value) => (url.endsWith('/961640') ? 'ff'.repeat(32) : value));
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
-  expect(f.calls.some((url) => url.includes('/tx/'))).toBe(false);
+  expect(f.calls.some(url => url.includes('/tx/'))).toBe(false);
 });
 it('rejects a disagreement between independent block hashes', async () => {
   const f = fixture();
@@ -131,7 +131,7 @@ it('detects a reorg during proof collection', async () => {
   f.rewrite((url, value) => (url.includes('mempool.space') && url.endsWith('/1000000') && ++seen > 1 ? 'ff'.repeat(32) : value));
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 });
-it.each(['1000004', '999999', '1000005.5', 'NaN'])('rejects insufficient or malformed tip %s', (tip) => {
+it.each(['1000004', '999999', '1000005.5', 'NaN'])('rejects insufficient or malformed tip %s', tip => {
   const f = fixture();
   f.rewrite((url, value) => (url.endsWith('/blocks/tip/height') ? tip : value));
   return expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
@@ -139,7 +139,10 @@ it.each(['1000004', '999999', '1000005.5', 'NaN'])('rejects insufficient or malf
 it('rejects mismatched raw transactions and malformed proofs', async () => {
   const f = fixture();
   f.rewrite((url, value) => (url.endsWith('/hex') ? f.parent.toHex() : value));
-  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
+  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'PROOF_CHECK',
+  });
   f.rewrite((url, value) => (url.endsWith('/merkle-proof') ? '{"block_height":1000001}' : value));
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 });
@@ -163,7 +166,7 @@ it('fails closed on an unavailable provider', async () => {
   global.fetch = jest.fn(async () => {
     throw new Error('offline');
   });
-  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow('offline');
+  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow('TRANSPORT');
 });
 it('bounds input counts before making requests', async () => {
   const f = fixture();
@@ -174,14 +177,16 @@ it('bounds input counts before making requests', async () => {
 it('rejects independently reported tree-size disagreement', async () => {
   const f = fixture();
   f.rewrite((url, value) =>
-    url.includes('mempool.space') && url.endsWith('/block/' + f.hash) ? JSON.stringify({ id: f.hash, height: 1000000, tx_count: 9 }) : value,
+    url.includes('mempool.space') && url.endsWith('/block/' + f.hash)
+      ? JSON.stringify({ id: f.hash, height: 1000000, tx_count: 9 })
+      : value,
   );
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 });
 
 // Each parent has a different outpoint, conflict and anchored block. This
 // reaches the full request budget, including two final lookups per block.
-it.each([13, 64])('verifies %i distinct funding parents within the bounded request budget', async (count) => {
+it.each([13, 64])('verifies %i distinct funding parents within the bounded request budget', async count => {
   const routes = new Map<string, string>();
   routes.set('/block-height/961640', checkpoint);
   routes.set('/blocks/tip/height', '1000100');
@@ -245,7 +250,7 @@ it('budgets skipped candidate inputs before a confirmed conflict', async () => {
   f.parent.ins.reverse();
   f.rewrite((url, value) => (url.includes('/outspend/') && !url.endsWith('/outspend/0') ? '{"spent":false}' : value));
   await verifyPublicFundingSeparation([f.parent], () => {});
-  expect(f.calls.filter((url) => url.includes('/outspend/'))).toHaveLength(64);
+  expect(f.calls.filter(url => url.includes('/outspend/'))).toHaveLength(64);
 });
 
 it('rejects an oversized parent anywhere in the batch before contacting a provider', async () => {
@@ -282,7 +287,7 @@ describe('proof collection deadline', () => {
       }
     };
     await expect(verifyPublicFundingSeparation([f.parent], authorize)).rejects.toThrow('Coin separation could not be verified');
-    expect(f.calls.some((url) => url.endsWith('/merkle-proof'))).toBe(false);
+    expect(f.calls.some(url => url.endsWith('/merkle-proof'))).toBe(false);
   });
 });
 
@@ -293,5 +298,26 @@ it('rejects tip-time disagreement between the fixed proof providers', async () =
 
   await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toThrow();
 
-  expect(f.calls.some((url) => url.includes('/outspend/'))).toBe(false);
+  expect(f.calls.some(url => url.includes('/outspend/'))).toBe(false);
+});
+
+it('distinguishes an evidence-check refusal from the transport response stage', async () => {
+  const f = fixture();
+  f.spent.spent = false;
+  await expect(verifyPublicFundingSeparation([f.parent], () => {})).rejects.toMatchObject({
+    reason: 'INVALID_PROOF',
+    stage: 'EVIDENCE_CHECK',
+  });
+});
+
+it('keeps malformed metadata diagnostics separate and does not include provider text', async () => {
+  const f = fixture();
+  f.rewrite((url, value) => (url.endsWith('/merkle-proof') ? 'private provider text' : value));
+  try {
+    await verifyPublicFundingSeparation([f.parent], () => {});
+    throw new Error('Unexpected success');
+  } catch (error) {
+    expect(error).toMatchObject({ reason: 'INVALID_PROOF', stage: 'EVIDENCE_CHECK' });
+    expect(String(error)).not.toContain('private provider text');
+  }
 });

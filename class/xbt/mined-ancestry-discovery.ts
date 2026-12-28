@@ -12,6 +12,7 @@ export async function* discoverMinedAncestry(
   selected: Point,
   readRaw: (ids: string[]) => Promise<Record<string, string>>,
   assertCurrent: () => void,
+  onMissing: () => void = () => {},
 ): AsyncGenerator<{ height: number; path: string[] }> {
   if (!/^[0-9a-f]{64}$/.test(selected.txid) || !Number.isSafeInteger(selected.vout) || selected.vout < 0 || selected.vout > 0xffffffff)
     throw new Error('Invalid selected outpoint');
@@ -30,7 +31,10 @@ export async function* discoverMinedAncestry(
       const raw = response[step.txid];
       // Electrum may omit an unavailable parent in a batch. Only fully linked
       // paths can yield a candidate, so other parents can still be searched.
-      if (step.child && raw === undefined) continue;
+      if (raw === undefined) {
+        onMissing();
+        if (step.child) continue;
+      }
       if (typeof raw !== 'string' || !raw.length || raw.length > 2_000_000 || chars + raw.length > 16_000_000)
         throw new Error('Missing or oversized XBT ancestry');
       if (raw.length % 2 || /[^a-f0-9]/i.test(raw)) throw new Error('Malformed XBT ancestry');

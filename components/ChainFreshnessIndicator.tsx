@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { withAlpha } from './color';
 import * as BlueElectrum from '../blue_modules/BlueElectrum';
-import { checkChain } from '../blue_modules/chain-freshness';
+import { checkChain, onExplorerChange } from '../blue_modules/chain-freshness';
 import { ChainStatus, chainStatusTitle, CHAIN_CHECK_INTERVAL_MS, CHAIN_RETRY_MS } from '../class/xbt/chain-freshness';
 
 export function useChainFreshness(disabled: boolean) {
@@ -48,6 +48,19 @@ export function useChainFreshness(disabled: boolean) {
       setStatus(latest.current);
       if (state === 'connected') run().catch(() => {});
     });
+    const unsubscribe = onExplorerChange(() => {
+      generation.current++;
+      running.current = false;
+      if (retry.current) clearTimeout(retry.current);
+      latest.current = {
+        state: 'unverified',
+        serverLabel: latest.current.serverLabel,
+        message: 'Explorer changed. Verification pending.',
+        references: [],
+      };
+      setStatus(latest.current);
+      run().catch(() => {});
+    });
     const lifecycle = AppState.addEventListener('change', state => {
       if (state === 'active') run().catch(() => {});
       else {
@@ -65,6 +78,7 @@ export function useChainFreshness(disabled: boolean) {
       generation.current++;
       running.current = false;
       connection();
+      unsubscribe();
       lifecycle.remove();
       clearInterval(interval);
       if (retry.current) clearTimeout(retry.current);
