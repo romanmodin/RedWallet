@@ -180,3 +180,9 @@ it.each(['http://example.org', 'https://user:password@example.org', 'https://exa
     expect(DefaultPreference.set).not.toHaveBeenCalled();
   },
 );
+
+it('rejects malformed stored settings without sending a public request', async () => {
+  (DefaultPreference.get as jest.Mock).mockResolvedValue(true);
+  expect((await checkChain()).state).toBe('unverified');
+  expect(fetch).not.toHaveBeenCalled();
+});

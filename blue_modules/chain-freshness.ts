@@ -26,7 +26,10 @@ function explorerUrl(value: string): string {
 
 export async function getExplorer(): Promise<string> {
   await DefaultPreference.setName(GROUP_IO_BLUEWALLET);
-  return explorerUrl((await DefaultPreference.get(PUBLIC_KEY)) || LAZARUS);
+  const saved = await DefaultPreference.get(PUBLIC_KEY);
+  if (saved == null) return LAZARUS;
+  if (typeof saved !== 'string') throw new Error('Invalid saved explorer URL.');
+  return explorerUrl(saved);
 }
 
 export async function saveExplorer(value: string): Promise<string> {
