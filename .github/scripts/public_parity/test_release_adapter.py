@@ -19,7 +19,7 @@ from .release_adapter import (
 
 def reviewed_identity():
     # Only the public verification digests. No ZIP contents or transaction data.
-    mixed, ui, funded = 17864063975, 17865144413, 17873665190
+    mixed, ui, funded = 18023142571, 18025460877, 18044240586
     return dict(
         sourceCommit=SOURCE, gitTree=TREE, productionTreeSha256=PRODUCTION,
         gates=[dict(runId=rid, workflow=wf, runAttempt=attempt, jobIds=list(jobs.values()))
@@ -29,26 +29,26 @@ def reviewed_identity():
             sourceCommit=SOURCE, scope="standard", publicProtectedHardware="enabled",
             mixedInput=dict(
                 artifactId=mixed, artifactSha256=ARTIFACTS[mixed][2],
-                receiptSha256="783d27df1ce6673354070311bec54e36fcf49751ea8fa658a86ae7f26b3ccad3",
+                receiptSha256="59bad72f110a3bee87a3b70b0109029a3f808db4976b5c5d86666182ac911cf4",
                 runId=ARTIFACTS[mixed][0], producerAttempt=1, qualificationAttempt=1,
                 sourceCommit=SOURCE, installedScope="standard", publicProtectedKeystone=True,
             ),
             nativeUI=dict(
                 artifactId=ui, artifactSha256=ARTIFACTS[ui][2],
                 runId=ARTIFACTS[ui][0], producerAttempt=1, qualificationAttempt=1, specSha256=SPEC,
-                protectedReceiptSha256="1d43f5d0133903a1579b2166bceca676308604bf36fb1ffd465ea5c0e31cc192",
-                oneSendReceiptSha256="ee09c644c6225d6690698faa79e2881d0fe7613cabdaa9db1571c460764f5f62",
+                protectedReceiptSha256="0451dfb75eb7237b9095472522c73a9ea0585ba1b858c05fda49022de2a52525",
+                oneSendReceiptSha256="a9225115983eb945c25e57d21b16c9fb2610ce52cfaf5aa416c43dad8a85e5d9",
             ),
         ),
         funded=dict(
-            sourceCommit=SOURCE, runId=ARTIFACTS[funded][0], producerJobId=160288663850,
-            buildJobId=160288711869, artifactId=funded, artifactSha256=ARTIFACTS[funded][2],
-            nativeReceiptSha256="7d32bdb0e51ebccdd82f331e084b1a86fb9bfce33ea95c2a84e5a0d74a55e8f0",
-            backendReceiptSha256="5bd3e63940c45a7c7f575a0e458244db6e9048c45941f45092045e591af82a04",
+            sourceCommit=SOURCE, runId=ARTIFACTS[funded][0], producerJobId=161660648165,
+            buildJobId=161655440458, artifactId=funded, artifactSha256=ARTIFACTS[funded][2],
+            nativeReceiptSha256="a747e7dc4004be38ad72c14edb1259e23e1e610f50ac59df3b984bc6ca86369f",
+            backendReceiptSha256="c76637279af01fe38318fe480b5b3eec7fa319bb2d15a28a3ca7a0aa5e0857bf",
             isolatedRegtest=True, stage="rbf", confirmations=2, continuousAcceptance=False, physicalPhone=False,
         ),
-        android=dict(id=51817738717, source=SOURCE, workflow=".github/workflows/e2e-android.yml",
-                     conclusion="success", runAttempt=1),
+        android=dict(id=52218254675, source=SOURCE, workflow=".github/workflows/e2e-android.yml",
+                     conclusion="success", runAttempt=3),
     )
 
 
@@ -79,8 +79,8 @@ class ReleaseAdapterTests(unittest.TestCase):
 
     def test_reject_unapproved_endpoints_before_invoking_cli(self):
         with patch("subprocess.Popen") as runner:
-            for path in ["actions/runs/1", "repos/other/app/actions/runs/51817738713",
-                         f"repos/{REPO}/actions/artifacts/1/zip", f"repos/{REPO}/actions/runs/51817738713/rerun"]:
+            for path in ["actions/runs/1", "repos/other/app/actions/runs/52218254588",
+                         f"repos/{REPO}/actions/artifacts/1/zip", f"repos/{REPO}/actions/runs/52218254588/rerun"]:
                 with self.assertRaises(ValueError):
                     github_read(path)
             runner.assert_not_called()

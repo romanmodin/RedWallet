@@ -15,8 +15,8 @@ from .public_handoff_policy import verify_steps
 SPEC = "e61f4c941582cd2938313f8e555c0df8d00eb617b8421a180ac3a9930a8d4b4c"
 REPOSITORY_ID = 1391307944
 RUN_VARIABLES = {
-    "CI_RUN_ID":51817738713, "ANDROID_RUN_ID":51817738717, "IOS_RUN_ID":51817738808,
-    "LND_IOS_RUN_ID":51817738893, "HARDWARE_IOS_RUN_ID":51817954786, "FUNDED_IOS_RUN_ID":51818019361,
+    "CI_RUN_ID":52218254588, "ANDROID_RUN_ID":52218254675, "IOS_RUN_ID":52218254615,
+    "LND_IOS_RUN_ID":52218254598, "HARDWARE_IOS_RUN_ID":52218334633, "FUNDED_IOS_RUN_ID":52218353507,
 }
 
 def check_request(settings, mapping, git_tree, spec_bytes):
@@ -67,13 +67,13 @@ def assemble(data, required_gates, validate_gate):
     h=RUN_VARIABLES["HARDWARE_IOS_RUN_ID"]
     f=RUN_VARIABLES["FUNDED_IOS_RUN_ID"]
     a=RUN_VARIABLES["ANDROID_RUN_ID"]
-    identity["hardware"]=validate_public_evidence(runs[h],jobs[h],artifacts[17864063975],archives[17864063975],
-        artifacts[17865144413],archives[17865144413],source=SOURCE,run_id=h,mixed_id=17864063975,
-        mixed_digest=ARTIFACTS[17864063975][2],ui_id=17865144413,ui_digest=ARTIFACTS[17865144413][2],
+    identity["hardware"]=validate_public_evidence(runs[h],jobs[h],artifacts[18023142571],archives[18023142571],
+        artifacts[18025460877],archives[18025460877],source=SOURCE,run_id=h,mixed_id=18023142571,
+        mixed_digest=ARTIFACTS[18023142571][2],ui_id=18025460877,ui_digest=ARTIFACTS[18025460877][2],
         spec_digest=SPEC,verify_ui=verify_ui_receipts)
-    identity["funded"]=validate_funded(runs[f],jobs[f],artifacts[17873665190],archives[17873665190],
-        source=SOURCE,branch=BRANCH,run_id=f,producer_id=160288663850,build_id=160288711869,
-        artifact_id=17873665190,digest=ARTIFACTS[17873665190][2])
+    identity["funded"]=validate_funded(runs[f],jobs[f],artifacts[18044240586],archives[18044240586],
+        source=SOURCE,branch=BRANCH,run_id=f,producer_id=161660648165,build_id=161655440458,
+        artifact_id=18044240586,digest=ARTIFACTS[18044240586][2])
     identity["android"]=validate_android(runs[a],jobs[a],source=SOURCE,run_id=a)
     verify_steps(jobs)
     return dict(sourceCommit=SOURCE,gates=gates,androidGate=identity["android"],androidQualified=True,
