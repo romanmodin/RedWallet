@@ -6,9 +6,9 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from public_parity.gate_bundle_policy import SOURCE, PRODUCTION
-from public_parity.public_handoff_policy import PATHS
-from public_parity.public_qualification import RUN_VARIABLES
+from public_parity import gate_bundle_policy, public_qualification
+from public_parity.public_handoff_policy import PATHS, EVIDENCE_SHA256 as ACTIVE_EVIDENCE_SHA256
+from public_parity.publisher_qualification import SOURCE, PRODUCTION, RUN_VARIABLES, EVIDENCE_SHA256
 from public_parity.publisher_context import approved_paths
 from public_parity.publisher_transport import record_verified_digest
 from public_parity.receipt_policy import require, strict_equal, strict_json
@@ -60,6 +60,14 @@ def validate_release(pins):
             "Expected distinct signing and upload receipt archives")
 
 
+def require_current_qualification():
+    # A new signing candidate must never inherit the preceding build's release authorization.
+    require(SOURCE == gate_bundle_policy.SOURCE and PRODUCTION == gate_bundle_policy.PRODUCTION
+            and strict_equal(RUN_VARIABLES, public_qualification.RUN_VARIABLES)
+            and EVIDENCE_SHA256 == ACTIVE_EVIDENCE_SHA256,
+            "Publisher requires a separately reviewed upload matching the active qualification")
+
+
 def main():
     validate_release(APPROVED)
     require(os.environ.get("UPLOAD_RUN_ID") == APPROVED["upload_id"], "Workflow upload pin mismatch")
@@ -77,6 +85,7 @@ def main():
         require(strict_equal(strict_json(data), expected), "Publisher identity or audience mismatch")
         return
     require(len(sys.argv) == 1, "Unexpected publisher arguments")
+    require_current_qualification()
     record_verified_digest(os.environ, APPROVED)
 
 

@@ -5,6 +5,9 @@ from io import BytesIO
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import Mock, patch
+import os
+import sys
 from zipfile import ZipFile
 
 from .gate_bundle_policy import REPO
@@ -80,3 +83,29 @@ class PublisherTests(unittest.TestCase):
                    GITHUB_JOB="publish", GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="pull_request")
         with self.assertRaisesRegex(ValueError, "context"):
             verify_publisher(env, pins, lambda _: self.fail("Unexpected network access"))
+
+    def test_previous_upload_cannot_follow_new_signing_pins(self):
+        main = verifier["main"]
+        pins = verifier["APPROVED"]
+        record = Mock()
+        with patch.dict(os.environ, UPLOAD_RUN_ID=pins["upload_id"]), \
+                patch.object(sys, "argv", ["verify-uploaded-public-beta.py"]), \
+                patch.object(verifier["gate_bundle_policy"], "SOURCE", pins["source"]), \
+                patch.object(verifier["gate_bundle_policy"], "PRODUCTION", pins["production"]), \
+                patch.object(verifier["public_qualification"], "RUN_VARIABLES", pins["gate_runs"]), \
+                patch.dict(main.__globals__, ACTIVE_EVIDENCE_SHA256=verifier["EVIDENCE_SHA256"],
+                           record_verified_digest=record):
+            main()
+            record.assert_called_once_with(os.environ, pins)
+            record.reset_mock()
+            for obj, field, value in [
+                (verifier["gate_bundle_policy"], "SOURCE", "a"*40),
+                (verifier["gate_bundle_policy"], "PRODUCTION", "a"*64),
+                (verifier["public_qualification"], "RUN_VARIABLES", {}),
+            ]:
+                with patch.object(obj, field, value), self.assertRaisesRegex(ValueError, "separately reviewed"):
+                    main()
+            with patch.dict(main.__globals__, ACTIVE_EVIDENCE_SHA256="a"*64), \
+                    self.assertRaisesRegex(ValueError, "separately reviewed"):
+                main()
+            record.assert_not_called()
