@@ -8,22 +8,22 @@ import hashlib
 import io
 import zipfile
 
-SOURCE = "6e592d983cf6729aecef6decaecb206b5a95d557"
-TREE = "57a9f91eb6f25323df3ce18f191d1891f119baf8"
-PRODUCTION = "f240a643db722a8280440b31d220a64bbf06c3d35c5aa0d03270e5ca6ae9893f"
-BRANCH = "release/ios-combined-lightning-public-protected-20261225"
+SOURCE = "f6a7acd3c02ccb9ccc34766e15563c748d649670"
+TREE = "53e78c24dd4380d4a185b83f960881319be23854"
+PRODUCTION = "4cda176eb984885c959ca685da2ce0e832212020553a7066dced401711a41e56"
+BRANCH = "release/ios-combined-lightning-public-protected-explorer-20261227"
 GATES = {
-    51817738713: ("ci.yml", "pull_request", 1, {"lint":160197273580,"unit":160197273925}),
-    51817738717: ("e2e-android.yml", "pull_request", 1, {"build":160197274069,"test":160203454451}),
-    51817738808: ("e2e-ios.yml", "pull_request", 1, {"build":160197273777,"test":160226089520}),
-    51817738893: ("xbt-lnd-ios.yml", "pull_request", 3, {"tor-fee-unit":160243691774,"regtest (payments)":160243693277,"regtest (wallet)":160243694682,"public-sync":160243694934,"release-policy":160243738665,"tor-smoke":160243753527}),
-    51817954786: ("standard-hardware-ios.yml", "workflow_dispatch", 1, {"build":160197970906,"Watch-only signing on iOS simulator":160224858235}),
-    51818019361: ("native-bip84-rbf-ios.yml", "workflow_dispatch", 5, {"build":160288711869,"Native ios (rbf)":160288663850}),
+    52218254588: ("ci.yml", "pull_request", 1, {"lint":161477852205,"unit":161477851687}),
+    52218254675: ("e2e-android.yml", "pull_request", 3, {"build":161489454525,"test":161489453207}),
+    52218254615: ("e2e-ios.yml", "pull_request", 1, {"build":161477857723,"test":161509541599}),
+    52218254598: ("xbt-lnd-ios.yml", "pull_request", 2, {"tor-fee-unit":161487828680,"regtest (payments)":161487793026,"regtest (wallet)":161487836997,"public-sync":161487790514,"release-policy":161487792246,"tor-smoke":161487827019}),
+    52218334633: ("standard-hardware-ios.yml", "workflow_dispatch", 1, {"build":161478116412,"Watch-only signing on iOS simulator":161512471975}),
+    52218353507: ("native-bip84-rbf-ios.yml", "workflow_dispatch", 8, {"build":161655440458,"Native ios (rbf)":161660648165}),
 }
 ARTIFACTS = {
-    17864063975: (51817954786, "build", "4607626159538f09c58c5e3dfbef50df99374bcb717babf4df439dfab0f84a7d"),
-    17865144413: (51817954786, "Watch-only signing on iOS simulator", "03d3591dfaeff81db8db93d062491b21be5708ff8c7f63d7115a65c0559eaa1f"),
-    17873665190: (51818019361, "Native ios (rbf)", "3a24597e048743c0b9dd4e707b80677f6bf1419f86650845adae46fc3979e1a7"),
+    18023142571: (52218334633, "build", "6000f24bc2e91669d7a0765b2f8193cf7dea04d995fbfa998b4dc701af4b6136"),
+    18025460877: (52218334633, "Watch-only signing on iOS simulator", "765957361d79d8328832765646f262277a4591f7dd928f3318eab335fb00d486"),
+    18044240586: (52218353507, "Native ios (rbf)", "4b665bbb987ae590360784a6bb3bb7d3cce88a41187fdc635f78a41f90a8f428"),
 }
 def ts(s):
     t = datetime.fromisoformat(s.replace("Z","+00:00"))
