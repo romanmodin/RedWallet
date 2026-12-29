@@ -16,10 +16,14 @@ function fixture(options = {}) {
   const app = { id: R.app, attributes: { bundleId: R.bundle } };
   const group = { id: R.group, attributes: { name: R.groupName, isInternalGroup: false,
     publicLinkEnabled: true, publicLink: R.publicLink }, relationships: { app: { data: { id: R.app } } } };
+  const internalGroup = { id: R.internalGroup, attributes: {
+    name: R.internalGroupName, isInternalGroup: true, publicLinkEnabled: false, publicLink: null } };
+  state.staff = options.staff ?? state.assigned;
+  const memberships = () => [state.assigned && group, state.staff && internalGroup].filter(Boolean);
   const info = () => ({
     data: { type: "builds", id: R.appleBuild, attributes: { version: R.build, processingState: "VALID",
       expired: false, usesNonExemptEncryption: false, buildAudienceType: "APP_STORE_ELIGIBLE", ...state.buildAttributes },
-      relationships: { betaGroups: { data: state.assigned ? [{ type: "betaGroups", id: R.group }] : [] },
+      relationships: { betaGroups: { data: memberships().map(g => ({ type: "betaGroups", id: g.id })) },
         app: { data: { id: R.app } }, preReleaseVersion: { data: { id: "version-1" } },
         buildBetaDetail: { data: { id: "detail-1" } }, betaAppReviewSubmission: { data: state.review ? { id: "review-1" } : null } } },
     included: [
@@ -27,7 +31,7 @@ function fixture(options = {}) {
       { id: "detail-1", type: "buildBetaDetails", attributes: { internalBuildState: state.internal || "IN_BETA_TESTING",
         externalBuildState: state.external, autoNotifyEnabled: state.auto } },
       ...(state.review ? [{ id: "review-1", type: "betaAppReviewSubmissions", attributes: { betaReviewState: state.review } }] : []),
-      ...(state.assigned ? [{ ...group, type: "betaGroups" }] : [])
+      ...memberships().map(g => ({ ...g, type: "betaGroups" }))
     ]
   });
   const api = async (method, path, query, payload) => {
@@ -35,7 +39,10 @@ function fixture(options = {}) {
       writes.push({ method, path, payload });
       if (state.failAt === path) throw Error("Apple operation failed: HTTP 503");
       if (path.endsWith("/relationships/betaGroups")) {
-        assert.deepEqual(payload, { data: [{ type: "betaGroups", id: R.group }] });
+        const ids = [!state.assigned && R.group, !state.staff && R.internalGroup].filter(Boolean);
+        assert.ok(ids.length > 0);
+        assert.deepEqual(payload, { data: ids.map(id => ({ type: "betaGroups", id })) });
+        state.staff = true;
         state.assigned = true;
       } else if (method === "PATCH") {
         assert.equal(path, "/v1/buildBetaDetails/detail-1");
@@ -51,7 +58,7 @@ function fixture(options = {}) {
       return {};
     }
     if (path === "/v1/apps/" + R.app) return { data: app };
-    if (path === "/v1/apps/" + R.app + "/betaGroups") return { data: state.missingGroup ? [] : [group] };
+    if (path === "/v1/apps/" + R.app + "/betaGroups") return { data: state.missingGroup ? [] : [group, internalGroup] };
     if (path === "/v1/builds") {
       assert.equal(query["filter[app]"], R.app);
       assert.equal(query["filter[version]"], R.build);
@@ -61,15 +68,15 @@ function fixture(options = {}) {
     assert.equal(path, "/v1/builds/" + R.appleBuild);
     return info();
   };
-  return { state, writes, receipt, app, group, checkpoints, api,
+  return { state, writes, receipt, app, group, internalGroup, checkpoints, api,
     run: () => publish(api, receipt, R.uploadRun, x => checkpoints.push(x)) };
 }
 
-test("only assigns existing public group and submits exact verified build; repeats do not resubmit", async () => {
+test("only assigns both existing groups and submits exact verified build; repeats do not resubmit", async () => {
   const f = fixture();
   const first = await f.run();
   assert.equal(first.status, "APPLE_BETA_REVIEW_PENDING");
-  assert.deepEqual(first.operations, ["assigned_existing_public_group", "enabled_release_after_approval", "submitted_beta_review"]);
+  assert.deepEqual(first.operations, ["assigned_existing_public_group", "assigned_existing_internal_group", "enabled_release_after_approval", "submitted_beta_review"]);
   assert.equal(f.writes.length, 3);
   const again = await f.run();
   assert.equal(again.status, "APPLE_BETA_REVIEW_PENDING");
@@ -78,12 +85,12 @@ test("only assigns existing public group and submits exact verified build; repea
 });
 test("already available exact build makes no writes", async () => {
   const f = fixture({ assigned: true, auto: false, external: "IN_BETA_TESTING", review: "APPROVED" });
-  assert.equal((await f.run()).status, "AVAILABLE_TO_PUBLIC_TESTERS");
+  assert.equal((await f.run()).status, "AVAILABLE_TO_BOTH_TESTER_GROUPS");
   assert.equal(f.writes.length, 0);
 });
 test("approved ready build starts external testing once", async () => {
   const f = fixture({ assigned: true, auto: true, external: "READY_FOR_BETA_TESTING", review: "APPROVED" });
-  assert.equal((await f.run()).status, "AVAILABLE_TO_PUBLIC_TESTERS");
+  assert.equal((await f.run()).status, "AVAILABLE_TO_BOTH_TESTER_GROUPS");
   assert.equal(f.writes.length, 1);
   await f.run(); assert.equal(f.writes.length, 1);
 });
@@ -124,7 +131,7 @@ test("uncertain submission stops without retry and preserves assignment checkpoi
   assert.equal(f.writes.filter(x => x.path === f.state.failAt).length, 1);
   assert.equal(f.checkpoints.at(-1).status, "BLOCKED");
   assert.equal(f.checkpoints.at(-1).groupAssigned, true);
-  assert.deepEqual(f.checkpoints.at(-1).operations, ["assigned_existing_public_group", "enabled_release_after_approval"]);
+  assert.deepEqual(f.checkpoints.at(-1).operations, ["assigned_existing_public_group", "assigned_existing_internal_group", "enabled_release_after_approval"]);
 });
 test("transport disallows unrelated writes, deletes, tester reads and credential redirects", async () => {
   let calls = 0;
@@ -171,12 +178,12 @@ test("transport rejects unscoped and different-build membership queries", async 
 });
 
 
-test("standard build ready for internal testing can target only the existing external group", async () => {
+test("standard build targets the two existing groups only", async () => {
   const f = fixture({ internal: "READY_FOR_BETA_TESTING" });
   const result = await f.run();
   assert.equal(result.groupAssigned, true);
   assert.equal(result.status, "APPLE_BETA_REVIEW_PENDING");
-  assert.deepEqual(f.writes[0].payload, { data: [{ type: "betaGroups", id: R.group }] });
+  assert.deepEqual(f.writes[0].payload, { data: [{ type: "betaGroups", id: R.group }, { type: "betaGroups", id: R.internalGroup }] });
 });
 
 function runWithSnapshots(f, change) {
@@ -193,7 +200,7 @@ for (const [name, mutate] of [
   ["duplicate group", b => b.included.push({ type: "betaGroups", id: R.group })],
   ["internal group", b => { b.included.find(x => x.type === "betaGroups").attributes.isInternalGroup = true; }],
   ["incomplete membership", b => { b.data.relationships.betaGroups = { links: { next: "next" } }; }],
-  ["wrong count", b => { b.data.relationships.betaGroups = { meta: { paging: { total: 2 } } }; }],
+  ["wrong count", b => { b.data.relationships.betaGroups = { meta: { paging: { total: 3 } } }; }],
   ["unmatched relationship", b => { b.data.relationships.betaGroups = { data: [{ type: "betaGroups", id: "different" }] }; }],
   ["empty relationship", b => { b.data.relationships.betaGroups = { data: [] }; }],
   ["missing group linkage", b => { delete b.data.relationships.betaGroups; }],
@@ -258,7 +265,7 @@ for (const [name, mutate] of [
   ["ambiguous beta detail", b => b.included.push({ type: "buildBetaDetails", id: "other" })],
   ["ambiguous version", b => b.included.push({ type: "preReleaseVersions", id: "other" })],
   ["unknown notification flag", b => { delete b.included.find(x => x.type === "buildBetaDetails").attributes.autoNotifyEnabled; }],
-  ["unexpected assignment count", b => { b.data.relationships.betaGroups.meta = { paging: { total: 2 } }; }],
+  ["unexpected assignment count", b => { b.data.relationships.betaGroups.meta = { paging: { total: 3 } }; }],
   ["partial group page", b => { b.data.relationships.betaGroups.links = { next: "next" }; }]
 ]) {
   test("stop before any write on " + name, async () => {
@@ -302,4 +309,99 @@ test("accept only the exact preflight bytes before Apple authentication", () => 
     const bad = Buffer.from(JSON.stringify({ ...item, ...mutation }));
     assert.throws(() => verifiedInput(bad, hash(bad), R.uploadRun), /Wrong/);
   }
+});
+
+for (const staff of [true, false]) {
+  test("submit only the missing membership, internal present=" + staff, async () => {
+    const f = fixture({ assigned: !staff, staff, external: "IN_BETA_TESTING", review: "APPROVED" });
+    const result = await f.run();
+    assert.equal(result.status, "AVAILABLE_TO_BOTH_TESTER_GROUPS");
+    assert.deepEqual(f.writes.map(w => w.payload.data), [[{ type: "betaGroups", id: staff ? R.group : R.internalGroup }]]);
+    await f.run();
+    assert.equal(f.writes.length, 1);
+  });
+}
+
+for (const [key, value] of Object.entries({ name: "Other", isInternalGroup: false, publicLinkEnabled: true, publicLink: R.publicLink })) {
+  test("reject internal group drift in " + key, async () => {
+    const f = fixture();
+    f.internalGroup.attributes[key] = value;
+    await assert.rejects(f.run(), /internal group identity/);
+    assert.equal(f.writes.length, 0);
+  });
+}
+
+test("decline changed group inventory", async () => {
+  const f = fixture();
+  await assert.rejects(publish(async (...args) => {
+    const r = await f.api(...args);
+    if (args[1].endsWith("/betaGroups")) r.data.push({ id: "extra" });
+    return r;
+  }, f.receipt, R.uploadRun), /group inventory/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("stop after partial assignment, no extra writes", async () => {
+  const f = fixture();
+  await assert.rejects(runWithSnapshots(f, (b, n) => {
+    if (n > 1) {
+      b.included = b.included.filter(x => x.id !== R.internalGroup);
+      b.data.relationships.betaGroups.data.pop();
+    }
+  }), /Missing verified/);
+  assert.equal(f.writes.length, 1);
+});
+
+test("duplicate complete relationship rejected", async () => {
+  const f = fixture({ assigned: true });
+  await assert.rejects(runWithSnapshots(f, b => {
+    b.data.relationships.betaGroups.data[1].id = R.group;
+  }));
+  assert.equal(f.writes.length, 0);
+});
+
+test("uncertain group write is never retried", async () => {
+  const f = fixture({ failAt: "/v1/builds/" + R.appleBuild + "/relationships/betaGroups" });
+  await assert.rejects(f.run(), /HTTP 503/);
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.checkpoints.at(-1).status, "BLOCKED");
+});
+
+test("external approval alone cannot confirm both audiences", async () => {
+  const f = fixture({ assigned: true, external: "IN_BETA_TESTING", review: "APPROVED", internal: "READY_FOR_BETA_TESTING" });
+  assert.equal((await f.run()).status, "APPLE_STATE_PROPAGATION_PENDING");
+  assert.equal(f.writes.length, 0);
+});
+
+test("stop on loss of internal group after enablement", async () => {
+  const f = fixture({ assigned: true });
+  await assert.rejects(runWithSnapshots(f, (b, n) => {
+    if (n > 1) {
+      b.included = b.included.filter(x => x.id !== R.internalGroup);
+      b.data.relationships.betaGroups.data = [{ type: "betaGroups", id: R.group }];
+    }
+  }), /Missing verified/);
+  assert.deepEqual(f.writes.map(w => w.method), ["PATCH"]);
+});
+
+test("reject third complete assignment even if both target groups remain", async () => {
+  const f = fixture({ assigned: true });
+  await assert.rejects(runWithSnapshots(f, b => {
+    const extra = { type: "betaGroups", id: "other" };
+    b.included.push(extra);
+    b.data.relationships.betaGroups.data.push(extra);
+  }), /Unexpected Apple build audience/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("do not infer approved availability from state alone", async () => {
+  const f = fixture({ assigned: true, external: "IN_BETA_TESTING", review: null });
+  assert.equal((await f.run()).status, "APPLE_STATE_PROPAGATION_PENDING");
+  assert.equal(f.writes.length, 0);
+});
+
+test("ready external testing without approved review makes no notification", async () => {
+  const f = fixture({ assigned: true, auto: true, external: "READY_FOR_BETA_TESTING", review: null });
+  await assert.rejects(f.run(), /approved beta review/);
+  assert.equal(f.writes.length, 0);
 });

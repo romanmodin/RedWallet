@@ -3,17 +3,20 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { makeToken } from "./inspect-ios-store.mjs";
 
+
 export const RELEASE = Object.freeze({
   app: "6817118871", bundle: "com.romanmodin.redwallet",
-  version: "8.0.1", build: "1798351731",
-  appleBuild: "80e35505-d7a1-4db4-b079-3529c847cb2b",
+  version: "8.0.1", build: "1798539506",
+  appleBuild: "512c9b4d-7fc2-4243-9bb3-33f51d73e555",
   group: "463ff340-3283-4f17-949d-39c7aa929da2",
   groupName: "RedWallet Early Testers",
+  internalGroup: "0bc2722a-48b6-4520-871d-dd5a4a8988cb",
+  internalGroupName: "Roman iPhone Testing",
   publicLink: "https://testflight.apple.com/join/UuExh5RP",
-  source: "6e592d983cf6729aecef6decaecb206b5a95d557",
-  orchestration: "13d94ffe50a4c5152540a4bbf268cf13e24d2775",
-  uploadRun: "52071871460",
-  ipa: "380d5872e75c5d393c8c7e1b36349f1c81818fcf537ae027827b09a28c622b46"
+  source: "f6a7acd3c02ccb9ccc34766e15563c748d649670",
+  orchestration: "a7d5c3f7aed1f31bcbdf020229600ecac1772d11",
+  uploadRun: "52508012891",
+  ipa: "7356185af54aeb8581967e0d359d9ee3bf1887e1a4e7d7cdf21d40b3cc558fd9"
 });
 const buildPath = "/v1/builds/" + RELEASE.appleBuild;
 const appGroupsPath = "/v1/apps/" + RELEASE.app + "/betaGroups";
@@ -70,6 +73,12 @@ function verifyPublicGroup(group) {
     "Existing public group identity or link changed");
 }
 
+function verifyInternalGroup(group) {
+  assert(group?.id === RELEASE.internalGroup && group.attributes?.name === RELEASE.internalGroupName &&
+    group.attributes?.isInternalGroup === true && group.attributes?.publicLinkEnabled !== true &&
+    !group.attributes?.publicLink, "Existing internal group identity changed");
+}
+
 function verifiedAssignment(build, included) {
   const relationship = build.relationships?.betaGroups;
   const ids = relationship?.data;
@@ -78,11 +87,17 @@ function verifiedAssignment(build, included) {
   assert(Array.isArray(ids) && !relationship.links?.next &&
     (total === undefined || total === ids.length) && groups.length === ids.length,
     "Incomplete Apple build group membership");
-  if (ids.length === 0) return false;
-  assert(ids.length === 1 && ids[0]?.type === "betaGroups" && ids[0]?.id === RELEASE.group,
-    "Unexpected Apple build audience");
-  verifyPublicGroup(groups[0]);
-  return true;
+  const assigned = new Set();
+  for (const ref of ids) {
+    assert(ref?.type === "betaGroups" && [RELEASE.group, RELEASE.internalGroup].includes(ref.id) &&
+      !assigned.has(ref.id), "Unexpected Apple build audience");
+    const matches = groups.filter(g => g.id === ref.id);
+    assert(matches.length === 1, "Incomplete Apple build group identity");
+    if (ref.id === RELEASE.group) verifyPublicGroup(matches[0]);
+    else verifyInternalGroup(matches[0]);
+    assigned.add(ref.id);
+  }
+  return { groupAssigned: assigned.has(RELEASE.group), internalGroupAssigned: assigned.has(RELEASE.internalGroup) };
 }
 
 function snapshot(response) {
@@ -125,14 +140,14 @@ function snapshot(response) {
     detailId: detail.id,
     betaReviewState: review?.attributes?.betaReviewState || null,
     reviewId: review?.id || null,
-    groupAssigned: verifiedAssignment(build, included)
+    ...verifiedAssignment(build, included)
   };
 }
 
 export async function publish(api, receipt, uploadRun, save = () => {}) {
   verifyReceipt(receipt, uploadRun);
   const report = { appId: RELEASE.app, build: RELEASE.build, version: RELEASE.version,
-    appleBuildId: RELEASE.appleBuild, groupId: RELEASE.group, publicLink: RELEASE.publicLink,
+    appleBuildId: RELEASE.appleBuild, groupId: RELEASE.group, internalGroupId: RELEASE.internalGroup, publicLink: RELEASE.publicLink,
     uploadRunId: RELEASE.uploadRun, sourceCommit: RELEASE.source, ipaSha256: RELEASE.ipa,
     operations: [], status: "CHECKING" };
   const record = (status, state) => {
@@ -143,11 +158,10 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
     const state = snapshot(await api("GET", buildPath, {
       include: "buildBetaDetail,betaAppReviewSubmission,betaGroups,preReleaseVersion"
     }));
-    // A standard package assigned only to the existing external group may be ready for internal testing without any internal assignment.
     assert(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.internalBuildState), "Internal testing prerequisite not met");
     assert(["READY_FOR_BETA_SUBMISSION", "WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(state.externalBuildState),
       "External testing requires manual investigation");
-    if (requireAssignment) assert(state.groupAssigned, "Public group assignment not confirmed");
+    if (requireAssignment) assert(state.groupAssigned && state.internalGroupAssigned, "Missing verified tester group assignment");
     return state;
   };
   try {
@@ -155,7 +169,14 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
     assert(app?.id === RELEASE.app && app.attributes?.bundleId === RELEASE.bundle, "Wrong Apple app identity");
     // Verify membership using app-scoped endpoints. The independent live inspector
     // reads the app-scoped relationships successfully; this avoids expanding app data.
-    const groups = (await api("GET", appGroupsPath, { limit: "200" })).data;
+    const page = await api("GET", appGroupsPath, { limit: "200" });
+    const groups = page.data;
+    assert(Array.isArray(groups) && groups.length === 2 && !page.links?.next &&
+      (page.meta?.paging?.total === undefined || page.meta.paging.total === groups.length),
+      "Unexpected Apple tester group inventory");
+    const internal = groups.filter(x => x.id === RELEASE.internalGroup);
+    assert(internal.length === 1, "Missing existing internal group");
+    verifyInternalGroup(internal[0]);
     const matches = groups.filter(x => x.id === RELEASE.group);
     assert(matches.length === 1, "Existing public group is not in the verified app");
     const group = matches[0];
@@ -174,13 +195,15 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       "Existing beta release notes are missing");
     record("PRECHECK_PASSED", state);
 
-    if (!state.groupAssigned) {
-      await api("POST", buildPath + "/relationships/betaGroups", {}, {
-        data: [{ type: "betaGroups", id: RELEASE.group }]
-      });
-      report.operations.push("assigned_existing_public_group");
+    const missing = [];
+    if (!state.groupAssigned) missing.push({ type: "betaGroups", id: RELEASE.group });
+    if (!state.internalGroupAssigned) missing.push({ type: "betaGroups", id: RELEASE.internalGroup });
+    if (missing.length) {
+      await api("POST", buildPath + "/relationships/betaGroups", {}, { data: missing });
+      if (!state.groupAssigned) report.operations.push("assigned_existing_public_group");
+      if (!state.internalGroupAssigned) report.operations.push("assigned_existing_internal_group");
       state = await info();
-      record("GROUP_ASSIGNED", state);
+      record("GROUPS_ASSIGNED", state);
     }
     if (!state.autoNotifyEnabled && state.externalBuildState !== "IN_BETA_TESTING") {
       await api("PATCH", "/v1/buildBetaDetails/" + state.detailId, {}, {
@@ -201,6 +224,7 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       record("BETA_REVIEW_SUBMITTED", state);
     }
     if (state.externalBuildState === "READY_FOR_BETA_TESTING") {
+      assert(state.betaReviewState === "APPROVED", "External testing requires approved beta review");
       await api("POST", "/v1/buildBetaNotifications", {}, {
         data: { type: "buildBetaNotifications",
           relationships: { build: { data: { type: "builds", id: RELEASE.appleBuild } } } }
@@ -208,9 +232,9 @@ export async function publish(api, receipt, uploadRun, save = () => {}) {
       report.operations.push("started_approved_external_testing");
       state = await info();
     }
-    assert(state.groupAssigned, "Public group assignment not confirmed");
-    record(state.externalBuildState === "IN_BETA_TESTING"
-      ? "AVAILABLE_TO_PUBLIC_TESTERS"
+    assert(state.groupAssigned && state.internalGroupAssigned, "Missing verified tester group assignment");
+    record(state.externalBuildState === "IN_BETA_TESTING" && state.internalBuildState === "IN_BETA_TESTING" && state.betaReviewState === "APPROVED"
+      ? "AVAILABLE_TO_BOTH_TESTER_GROUPS"
       : state.reviewId && ["WAITING_FOR_REVIEW", "IN_REVIEW"].includes(state.betaReviewState)
         ? "APPLE_BETA_REVIEW_PENDING" : "APPLE_STATE_PROPAGATION_PENDING", state);
     return report;
