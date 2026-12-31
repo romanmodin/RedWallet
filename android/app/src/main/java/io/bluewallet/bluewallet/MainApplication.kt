@@ -75,7 +75,7 @@ class MainApplication : Application(), ReactApplication {
                     addAll(optionalPackages())
                 }
 
-            override fun getUseDeveloperSupport() = BuildConfig.DEBUG
+            override fun getUseDeveloperSupport() = BuildConfig.DEBUG && !BuildConfig.XBT_OFFLINE_PROBE
 
             override fun getJSMainModuleName() = "index"
         }

@@ -6,6 +6,7 @@ def lightningAar = mainnetAar ?: regtestAar
 def mainnetStoreUpdate = project.findProperty("xbtMainnetStoreUpdate") == "true"
 if (mainnetStoreUpdate && !mainnetAar) throw new GradleException("A Lightning store update requires xbtMainnetAar")
 if (mainnetStoreUpdate) {
+    // Last distributed Android beta, android-store-xbt-42076435315. Advance after verified publication.
     def code = project.findProperty("redwalletVersionCode")?.toString()
     if (!code?.isInteger() || code.toInteger() <= 1793900454 || code.toInteger() > 2100000000)
         throw new GradleException("A Lightning store update requires a newer valid redwalletVersionCode")
@@ -13,6 +14,10 @@ if (mainnetStoreUpdate) {
 
 def hardwareQualification = project.findProperty("xbtHardwareQualification") == "true"
 if (hardwareQualification && !regtestAar) throw new GradleException("Hardware qualification requires an isolated regtest build")
+
+// The synthetic JS bundle belongs only to the offline emulator debug source set.
+def offlineProbe = project.findProperty("xbtOfflineProbe") == "true"
+if (offlineProbe && !regtestAar) throw new GradleException("Offline probe requires the regtest engine")
 
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
@@ -103,7 +108,6 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         if (regtestAar) applicationIdSuffix ".regtest"
         if (mainnetAar && !mainnetStoreUpdate) applicationIdSuffix ".lightning"
-        buildConfigField "boolean", "XBT_HARDWARE_QUALIFICATION", hardwareQualification ? "true" : "false"
         buildConfigField "boolean", "XBT_LIGHTNING_MAINNET", mainnetAar ? "true" : "false"
         manifestPlaceholders.redwalletAppLabel = (mainnetAar && !mainnetStoreUpdate) ? "RedWallet Lightning" : (regtestAar ? "RedWallet Lightning Test" : "@string/app_name")
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -121,7 +125,15 @@ android {
     }
 
     sourceSets {
+        if (offlineProbe) {
+            debug.manifest.srcFile "src/xbtOfflineProbe/AndroidManifest.xml"
+            debug.assets.srcDir "build/offline-probe/assets"
+        }
         if (lightningAar) {
+            // Only the disposable regtest debug variant compiles the proof transport.
+            debug.java.srcDir(regtestAar ? "src/xbtProofDebug/java" : "src/xbtNoProof/java")
+            release.java.srcDir "src/xbtNoProof/java"
+            if (regtestAar) maybeCreate("testDebug").java.srcDir "src/xbtProofTest/java"
             androidTest.java.srcDirs += "src/xbtRegtestTest/java"
             test.java.srcDirs += "src/xbtLightningUnit/java"
         }
@@ -132,7 +144,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField "boolean", "XBT_HARDWARE_QUALIFICATION", hardwareQualification ? "true" : "false"
+            buildConfigField "boolean", "XBT_OFFLINE_PROBE", offlineProbe ? "true" : "false"
+        }
         release {
+            buildConfigField "boolean", "XBT_HARDWARE_QUALIFICATION", "false"
+            buildConfigField "boolean", "XBT_OFFLINE_PROBE", "false"
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
             proguardFile "${rootProject.projectDir}/../node_modules/detox/android/detox/proguard-rules-app.pro"
@@ -157,9 +175,11 @@ tasks.configureEach { task ->
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    // MarketAPI uses OkHttp in every variant. Align React Native's URLConnection adapter too.
+    implementation platform('com.squareup.okhttp3:okhttp-bom:4.12.0')
+    implementation 'com.squareup.okhttp3:okhttp'
     if (lightningAar) {
         implementation files(lightningAar)
-        implementation 'com.squareup.okhttp3:okhttp:4.12.0'
         implementation 'com.google.protobuf:protobuf-javalite:3.25.5'
         // The native disabled-Firebase regression calls the SDK directly.
         androidTestImplementation "com.google.firebase:firebase-messaging:${rootProject.ext.firebaseVersion}"

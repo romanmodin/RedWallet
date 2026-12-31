@@ -6,7 +6,8 @@ import com.facebook.react.uimanager.ViewManager
 import java.util.concurrent.Executors
 
 class LightningPackage : ReactPackage {
-    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> = listOf(LightningBridge(context), SeparationModule(context))
+    override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
+        listOf<NativeModule>(LightningBridge(context)) + proofModules(context)
     override fun createViewManagers(context: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }
 

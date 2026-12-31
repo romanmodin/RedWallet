@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'components/XBTLightningNodeName.tsx'
+      - 'screen/wallets/LndWalletHome.tsx'
+      - 'screen/wallets/WalletDetails.tsx'
+      - 'class/wallets/watch-only-wallet.ts'
+      - 'class/xbt/standard-hardware-platform.android.ts'
+      - 'tests/native/exclusive-send/**'
+      - '.github/scripts/check-android-exclusive-send.sh'
+      - '.github/scripts/*android-offline-probe.py'
       - 'patches/react-native-notifications+5.2.2.patch'
       - '.github/scripts/build-xbt-lnd-android.sh'
       - '.github/workflows/xbt-lnd-android.yml'
@@ -96,6 +104,15 @@ jobs:
           if [ "${{ matrix.network }}" = mainnet ]; then
             property=xbtMainnetAar
             app=com.romanmodin.redwallet.lightning
+            for bad in 1793900454 2100000001 invalid; do
+              log="$RUNNER_TEMP/invalid-store-code-$bad.log"
+              if ./gradlew --max-workers=2 :app:tasks -PxbtMainnetStoreUpdate=true \
+                "-PxbtMainnetAar=$RUNNER_TEMP/Lndmobile.aar" "-PredwalletVersionCode=$bad" > "$log" 2>&1; then
+                echo "Invalid version code accepted" >&2
+                exit 1
+              fi
+              grep -Fq 'A Lightning store update requires a newer valid redwalletVersionCode' "$log" || { tail -50 "$log"; exit 1; }
+            done
           fi
           if [ "$STORE_UPDATE" = true ]; then
             test "${{ matrix.network }}" = mainnet
@@ -115,8 +132,32 @@ jobs:
           echo "XBT_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest "-P$property=$RUNNER_TEMP/Lndmobile.aar" "${extra[@]}" -PreactNativeArchitectures=arm64-v8a,x86_64 -PredwalletVersionCode="$code"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/android-package.txt"
-          grep -F "name='$app'" "$RUNNER_TEMP/android-package.txt"
-          grep -F "versionCode='$code'" "$RUNNER_TEMP/android-package.txt"
+          python3 - "$app" "$code" "$RUNNER_TEMP/android-package.txt" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          app, code, path = sys.argv[1:]
+          label = {
+              'com.romanmodin.redwallet': 'RedWallet',
+              'com.romanmodin.redwallet.lightning': 'RedWallet Lightning',
+              'com.romanmodin.redwallet.regtest': 'RedWallet Lightning Test',
+          }[app]
+          lines = Path(path).read_text().splitlines()
+          package, = [line for line in lines if line.startswith('package:')]
+          if not all(item in package.split() for item in (f"name='{app}'", f"versionCode='{code}'", "versionName='8.0.1'")):
+              sys.exit("Unexpected Android package identity")
+          label_ok = any(line == f"application-label:'{label}'" or line.startswith(f"application: label='{label}' ") for line in lines)
+          if not label_ok or "sdkVersion:'26'" not in lines:
+              sys.exit("Unexpected app label or minimum SDK")
+          if any(line.startswith('application-debuggable') for line in lines):
+              sys.exit("Release APK is debuggable")
+          with zipfile.ZipFile('app/build/outputs/apk/release/app-release-unsigned.apk') as apk:
+              abis = {n.split('/')[1] for n in apk.namelist() if n.startswith('lib/') and n.endswith('.so')}
+              if abis != {'arm64-v8a', 'x86_64'} or not apk.getinfo('assets/index.android.bundle').file_size:
+                  sys.exit("Unexpected native architectures or missing app bundle")
+              dex = [n for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex')]
+              if not dex or any(b'RedWalletSeparationHTTP' in apk.read(n) for n in dex):
+                  sys.exit("Release must contain app code and exclude the qualification module")
+          PY
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -130,6 +171,29 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: .github/scripts/test-xbt-lnd-android.sh
+      - name: Test Android offline receipt validation
+        if: matrix.network == 'regtest'
+        run: python3 .github/scripts/test-android-offline-probe.py
+      - name: Verify protected mixed inputs and default denial in isolated Android debug builds
+        if: matrix.network == 'regtest'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          XBT_EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        with:
+          api-level: 36
+          arch: x86_64
+          avd-name: RedWalletOfflineProof
+          force-avd-creation: true
+          disable-animations: true
+          script: bash .github/scripts/check-android-exclusive-send.sh
+      - name: Retain Android offline debug proof receipt
+        if: matrix.network == 'regtest'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: android-offline-regtest-debug-proof
+          path: ${{ runner.temp }}/android-offline-receipt.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify public XBT sync without funding
         if: matrix.network == 'mainnet'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d

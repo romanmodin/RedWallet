@@ -44,6 +44,18 @@ class SeparationTransportTest {
         }
     }
 
+    @Test fun acceptsOnlyCanonicalExplorerAuthorities() {
+        for (base in listOf(primary, anchor)) {
+            val canonical = base + "blocks/tip/height"
+            val expected = base.removePrefix("https://").substringBefore('/')
+            assertEquals(expected, SeparationPolicy.request(canonical, 16.0).url.host)
+            for (suffix in listOf(".", ".:443", ":443", ".example", "@localhost")) {
+                val changed = canonical.replace(expected, expected + suffix)
+                assertThrows(IllegalArgumentException::class.java) { SeparationPolicy.request(changed, 16.0) }
+            }
+        }
+    }
+
     @Test fun rejectsNoncanonicalUrlsAndLimits() {
         for (bad in listOf(url + "\n", url + "?q", url + "#", url.replace("https:", "http:"),
             url.replace("info/", "info.evil/"), primary + "tx/$hash/outspend/4294967296",
