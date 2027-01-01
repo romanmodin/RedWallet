@@ -97,6 +97,11 @@ export class WatchOnlyWallet extends LegacyWallet {
     this.hardwareSettingsChanged();
   }
 
+  // Opaque, in-memory identity also detects a change away and back while a dialog is open.
+  getHardwareSettingsRevision() {
+    return hardwareSettingsRevision.get(this);
+  }
+
   private hardwareSettingsChanged() {
     hardwareSettingsRevision.set(this, {});
     proofGeneration.set(this, {});

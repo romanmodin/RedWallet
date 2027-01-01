@@ -274,8 +274,7 @@ export default function XBTLightning({
   const [paymentTracker] = useState(
     () =>
       new LndPaymentTracker(cursor => {
-        // iPhone exposes wallet pages; Android exposes the same read-only page
-        // through its existing invoice bridge.
+        // Older Android engines expose payment history through the invoice bridge.
         return bridge.wallet ? bridge.wallet('payments', cursor) : bridge.invoice('paymentHistory', cursor, '', '');
       }),
   );
