@@ -45,6 +45,17 @@ class ReceiptTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify(dict(self.disabled, txid='ab' * 32), False)
 
+    def test_diagnostics_fail_closed_and_never_echo_foreign_values(self):
+        for enabled in (True, False):
+            for stage in ('capability', 'fixture', 'preparation', 'return', 'burial', 'recheck', 'storage'):
+                with self.assertRaisesRegex(ValueError, 'failure at ' + stage):
+                    verify({'failedStage': stage}, enabled)
+            for stage in ('arbitrary details', None, ['unknown']):
+                with self.assertRaisesRegex(ValueError, '^Unknown Android failure stage$'):
+                    verify({'failedStage': stage}, enabled)
+            with self.assertRaises(ValueError):
+                verify(dict(self.enabled, failedStage='storage'), enabled)
+
     def test_protection_cannot_be_skipped(self):
         for field, value in self.enabled.items():
             if type(value) is bool:

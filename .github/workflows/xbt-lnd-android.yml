@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'blue_modules/chain-freshness.ts'
+      - 'class/xbt/chain-freshness.ts'
+      - 'components/ChainFreshnessIndicator.tsx'
+      - 'components/ChainReferenceSettings.tsx'
+      - 'tests/unit/chain-freshness-*.test.*'
       - 'components/XBTLightningNodeName.tsx'
       - 'screen/wallets/LndWalletHome.tsx'
       - 'screen/wallets/WalletDetails.tsx'
@@ -15,6 +20,8 @@ on:
       - '.github/scripts/build-xbt-lnd-android.sh'
       - '.github/workflows/xbt-lnd-android.yml'
       - 'screen/settings/XBTLightning.tsx'
+      - 'screen/settings/SettingsTools.tsx'
+      - 'tests/unit/android-lightning-tools.test.tsx'
       - '.github/scripts/test-xbt-lnd-android.sh'
       - '.github/scripts/test-xbt-lnd-android-mainnet.sh'
       - '.github/scripts/xbt-lnd-regtest-peer.py'

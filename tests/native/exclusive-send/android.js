@@ -11,7 +11,10 @@ import { XbtSegwitBech32Wallet } from '../../../class/wallets/xbt-segwit-bech32-
 import { chain, state } from './network';
 import { STANDARD_HARDWARE_ONE_SEND_ENABLED, STANDARD_HARDWARE_RELEASE_ENABLED } from '../../../class/xbt/standard-hardware-platform';
 
+// Only static stage labels may leave this fixture. Never serialize exceptions or transaction data.
+let stage = 'capability';
 async function checkSend() {
+  if (NativeModules.XBTLightningBridge?.xbtNetwork !== 'regtest') throw new Error('Regtest bridge required');
   const capabilities = NativeModules.RedWalletSeparationHTTP;
   if (Platform.OS !== 'android' || !global.HermesInternal || typeof capabilities?.androidQualification !== 'boolean')
     throw new Error('Android Hermes and native qualification module required');
@@ -28,6 +31,7 @@ async function checkSend() {
   }
   if (!STANDARD_HARDWARE_RELEASE_ENABLED || !STANDARD_HARDWARE_ONE_SEND_ENABLED) throw new Error('Native qualification was not recognized');
   // Use the same synthetic two-input scenario as the offline iPhone test.
+  stage = 'fixture';
   const signer = new XbtSegwitBech32Wallet();
   signer.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
   const wallet = new WatchOnlyWallet();
@@ -56,6 +60,7 @@ async function checkSend() {
       confirmations: 10,
     }));
   if (!(await BlueElectrum.ensureConnected())) throw new Error('Fixture connection failed');
+  stage = 'preparation';
   const { psbt } = await wallet.createStandardHardwareSend(
     coins,
     [{ address: signer._getExternalAddressByIndex(1), value: 100_000 }],
@@ -64,9 +69,11 @@ async function checkSend() {
   );
   const replayCheckSkipped = wallet.replayCheckSkippedFor(psbt);
   if (psbt.inputCount !== 2 || replayCheckSkipped || !state.rewardReads) throw new Error('Protected mixed-input preparation failed');
+  stage = 'return';
   const signed = psbt.clone();
   signed.signAllInputs(ECPairFactory(ecc).fromWIF(signer._getWifForAddress(receive)));
   const hex = wallet.combinePsbt(psbt, signed).toHex();
+  stage = 'burial';
   state.depth = 99;
   let blocked = false;
   try {
@@ -75,6 +82,7 @@ async function checkSend() {
     blocked = error.reason === 'NEGATIVE_PROOF';
   }
   if (!blocked || state.submitted.length) throw new Error('Reduced burial did not block submission');
+  stage = 'recheck';
   const before = state.rewardReads;
   state.depth = 100;
   state.failNext = true;
@@ -93,6 +101,9 @@ async function checkSend() {
   };
 }
 AppRegistry.registerComponent('BlueWallet', () => () => null);
+const receipt = FS.DocumentDirectoryPath + '/exclusive-send.json';
 checkSend()
-  .catch(() => ({ error: 'Android fixture failed' }))
-  .then(result => FS.writeFile(FS.DocumentDirectoryPath + '/exclusive-send.json', JSON.stringify(result)));
+  .catch(() => ({ failedStage: stage }))
+  .then(result => FS.writeFile(receipt, JSON.stringify(result)))
+  .catch(() => FS.writeFile(receipt, JSON.stringify({ failedStage: 'storage' })))
+  .catch(() => console.error('Android offline fixture could not store its receipt'));

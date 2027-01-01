@@ -2,10 +2,15 @@ import React from 'react';
 import { AppState, Alert } from 'react-native';
 import { render, renderHook, act, fireEvent } from '@testing-library/react-native';
 import Indicator, { useChainFreshness } from '../../components/ChainFreshnessIndicator';
-import { checkChain } from '../../blue_modules/chain-freshness';
+import { checkChain, onExplorerChange } from '../../blue_modules/chain-freshness';
 import { ChainStatus } from '../../class/xbt/chain-freshness';
-jest.mock('../../blue_modules/chain-freshness', () => ({ checkChain: jest.fn() }));
-jest.mock('../../blue_modules/BlueElectrum', () => ({ subscribeConnectionState: jest.fn(() => () => {}) }));
+jest.mock('../../blue_modules/chain-freshness', () => ({
+  checkChain: jest.fn(),
+  onExplorerChange: jest.fn(() => () => {}),
+}));
+jest.mock('../../blue_modules/BlueElectrum', () => ({
+  subscribeConnectionState: jest.fn(() => () => {}),
+}));
 
 const verified: ChainStatus = {
   state: 'verified',
@@ -19,7 +24,11 @@ let lifecycle: (state: string) => void;
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useFakeTimers();
-  Object.defineProperty(AppState, 'currentState', { value: 'active', writable: true, configurable: true });
+  Object.defineProperty(AppState, 'currentState', {
+    value: 'active',
+    writable: true,
+    configurable: true,
+  });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
     lifecycle = callback as any;
     return { remove: jest.fn() };
@@ -111,4 +120,16 @@ it('replaces the verified checkmark with a decorative LED and removes it when ve
     s.rerender(<Indicator status={{ ...verified, state }} retry={jest.fn()} />);
     expect(s.queryByTestId('ChainVerifiedLED', { includeHiddenElements: true })).toBeNull();
   }
+});
+
+it('rechecks immediately when the saved explorer changes', async () => {
+  const hook = renderHook(() => useChainFreshness(false));
+  await act(async () => {});
+  const changed = (onExplorerChange as jest.Mock).mock.calls[0][0];
+  await act(async () => {
+    changed();
+  });
+  expect(checkChain).toHaveBeenCalledTimes(2);
+  expect(checkChain).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'unverified', references: [] }));
+  hook.unmount();
 });

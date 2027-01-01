@@ -23,6 +23,8 @@ class MainnetDeviceTest {
 
     @Test fun publicSync() {
         assertTrue(MainnetConfiguration.live)
+        val bridge = LightningBridge(com.facebook.react.bridge.BridgeReactContext(ctx))
+        assertEquals("mainnet", bridge.getConstants()["xbtNetwork"])
         assertEquals("example.com:8333",MainnetConfiguration.endpoint("EXAMPLE.com:8333"))
         listOf("bad.onion:8333", "peer:0", "peer:65536", "host:8333\nbitcoin.regtest=true", "https://host:8333", "-bad:8333", "host:abc", "host: 8333").forEach {
             assertTrue("Unsafe peer accepted",runCatching { MainnetConfiguration.endpoint(it) }.isFailure)

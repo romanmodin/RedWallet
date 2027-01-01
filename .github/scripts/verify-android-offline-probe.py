@@ -6,6 +6,11 @@ from pathlib import Path
 
 
 def verify(receipt, enabled):
+    if type(receipt) is dict and set(receipt) == {'failedStage'}:
+        stage = receipt['failedStage']
+        if stage in ('capability', 'fixture', 'preparation', 'return', 'burial', 'recheck', 'storage'):
+            raise ValueError('Offline Android failure at ' + stage)
+        raise ValueError('Unknown Android failure stage')
     expected = {
         'platform': 'android',
         'nativeQualification': enabled,

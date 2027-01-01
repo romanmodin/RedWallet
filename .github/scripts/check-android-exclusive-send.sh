@@ -12,15 +12,43 @@ if grep -q '^package:com\.romanmodin\.redwallet' <<<"$installed"; then
 fi
 source_commit=$(git rev-parse HEAD)
 test "$source_commit" = "$XBT_EXPECTED_SOURCE"
-git diff --exit-code --quiet HEAD -- android tests/native class blue_modules .github/scripts
+verify_source() {
+  local changes
+  test "$(git rev-parse HEAD)" = "$source_commit"
+  changes=$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
+  if [ -n "$changes" ]; then
+    echo "Android probe requires a clean source checkout" >&2
+    exit 1
+  fi
+}
+verify_source
 [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
 test -s "$RUNNER_TEMP/Lndmobile.aar"
 out="$RUNNER_TEMP/android-offline-receipt.json"
 test ! -e "$out"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+installed_probe=false
 assets=android/app/build/offline-probe/assets
-mkdir -p "$assets"
+created_assets=false
+cleanup() {
+  local result=$?
+  trap - EXIT
+  if [ "$installed_probe" = true ] && ! timeout 15s adb uninstall "$app" >/dev/null 2>&1; then
+    echo "Failed to remove disposable probe" >&2
+    result=1
+  fi
+  if [ "$created_assets" = true ]; then
+    rm -f "$assets/index.android.bundle" || result=1
+    rmdir "$assets" || result=1
+  fi
+  rm -rf "$tmp" || result=1
+  exit "$result"
+}
+trap cleanup EXIT
+# Never consume or delete assets from another run.
+mkdir -p "$(dirname "$assets")"
+mkdir "$assets"
+created_assets=true
 node node_modules/react-native/cli.js bundle --platform android --dev false --max-workers 2 \
   --config tests/native/exclusive-send/metro.cjs --entry-file tests/native/exclusive-send/android.js \
   --sourcemap-output "$tmp/probe.map" --bundle-output "$tmp/probe.js"
@@ -44,16 +72,27 @@ for enabled in false true; do
   if grep -Fq 'android.permission.INTERNET' "$tmp/permissions.txt"; then exit 1; fi
   unzip -p "$apk" assets/index.android.bundle | cmp - "$assets/index.android.bundle"
   adb install "$apk"
+  installed_probe=true
   adb shell am start -W -n "$app/io.bluewallet.bluewallet.MainActivity"
+  ready=false
   for i in {1..120}; do
-    if adb exec-out run-as "$app" cat files/exclusive-send.json > "$tmp/$enabled.json" 2>/dev/null &&
-      jq -e 'type == "object"' "$tmp/$enabled.json" >/dev/null 2>&1; then break; fi
+    if timeout 5s adb exec-out run-as "$app" cat files/exclusive-send.json > "$tmp/$enabled.json" 2>/dev/null &&
+      jq -e 'type == "object"' "$tmp/$enabled.json" >/dev/null 2>&1; then
+      ready=true
+      break
+    fi
     sleep 1
   done
+  if [ "$ready" != true ]; then
+    echo "No complete offline Android receipt in 120 polls (qualification=$enabled)" >&2
+    exit 1
+  fi
   python3 .github/scripts/verify-android-offline-probe.py "$enabled" "$tmp/$enabled.json"
   sha256sum "$apk" | cut -d' ' -f1 > "$tmp/$enabled.sha"
-  adb uninstall "$app"
+  timeout 15s adb uninstall "$app"
+  installed_probe=false
 done
+verify_source
 test "$(cat "$tmp/false.sha")" != "$(cat "$tmp/true.sha")"
 jq -n --arg commit "$source_commit" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
   --arg disabledHash "$(cat "$tmp/false.sha")" --arg enabledHash "$(cat "$tmp/true.sha")" \

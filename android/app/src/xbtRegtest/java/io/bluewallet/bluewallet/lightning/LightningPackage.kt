@@ -14,6 +14,8 @@ class LightningPackage : ReactPackage {
 private val nodeThread = Executors.newSingleThreadExecutor()
 class LightningBridge(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = "XBTLightningBridge"
+    // Display metadata only. The optional network() method is a different capability.
+    override fun getConstants(): Map<String, Any> = mapOf("xbtNetwork" to MainnetConfiguration.network)
     private fun submit(promise: Promise, action: () -> Any) {
         nodeThread.execute {
             try { promise.resolve(action()) }

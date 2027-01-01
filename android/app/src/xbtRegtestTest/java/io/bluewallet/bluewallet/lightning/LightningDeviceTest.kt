@@ -71,6 +71,8 @@ class LightningDeviceTest {
     }
     @Test fun payments() {
         assertFalse(MainnetConfiguration.live)
+        val bridge = LightningBridge(com.facebook.react.bridge.BridgeReactContext(ctx))
+        assertEquals("regtest", bridge.getConstants()["xbtNetwork"])
         val alias = "RedWallet Regtest"
         assertFalse(RegtestNode.nodeName(ctx, "save", alias).getBoolean("restartRequired"))
         start()

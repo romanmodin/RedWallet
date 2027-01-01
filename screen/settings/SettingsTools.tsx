@@ -1,5 +1,5 @@
 import React from 'react';
-import { NativeModules, StyleSheet } from 'react-native';
+import { NativeModules, Platform, StyleSheet } from 'react-native';
 import { useStorage } from '../../hooks/context/useStorage';
 import { isBtcWallet } from '../../blue_modules/wallet-network';
 import presentAlert from '../../components/Alert';
@@ -9,6 +9,18 @@ import { useTheme } from '../../components/themes';
 import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
 import loc from '../../loc';
 import { SettingsSection, SettingsListItem, SettingsScrollView } from '../../components/SettingsSection';
+
+function lightningSubtitle(): string {
+  if (Platform.OS !== 'android') return 'On-device test node · Regtest';
+  switch (NativeModules.XBTLightningBridge?.xbtNetwork) {
+    case 'mainnet':
+      return 'On-device XBT Lightning node · Mainnet';
+    case 'regtest':
+      return 'On-device test node · Regtest';
+    default:
+      return 'Lightning network unavailable';
+  }
+}
 
 const SettingsTools: React.FC = () => {
   const navigation = useExtendedNavigation();
@@ -62,7 +74,7 @@ const SettingsTools: React.FC = () => {
             title="XBT Lightning"
             testID="XBTLightningSettingsTool"
             iconName="lightning"
-            subtitle="On-device test node · Regtest"
+            subtitle={lightningSubtitle()}
             onPress={() => navigation.navigate('XBTLightning')}
             chevron
           />
