@@ -106,4 +106,7 @@ checkSend()
   .catch(() => ({ failedStage: stage }))
   .then(result => FS.writeFile(receipt, JSON.stringify(result)))
   .catch(() => FS.writeFile(receipt, JSON.stringify({ failedStage: 'storage' })))
+  // A separate failure marker lets the emulator stop polling if both document
+  // writes fail. It never contains a receipt and cannot qualify a build.
+  .catch(() => FS.writeFile(FS.CachesDirectoryPath + '/exclusive-send-storage-failed', 'failed'))
   .catch(() => console.error('Android offline fixture could not store its receipt'));

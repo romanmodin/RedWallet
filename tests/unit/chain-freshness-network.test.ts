@@ -1,6 +1,14 @@
 import * as Electrum from '../../blue_modules/BlueElectrum';
 import DefaultPreference from 'react-native-default-preference';
-import { checkChain, setHomeReference, saveExplorer, getExplorer, LAZARUS, KILOMBINO } from '../../blue_modules/chain-freshness';
+import {
+  checkChain,
+  setHomeReference,
+  saveExplorer,
+  onExplorerChange,
+  getExplorer,
+  LAZARUS,
+  KILOMBINO,
+} from '../../blue_modules/chain-freshness';
 import { XBT_MAINNET_CHECKPOINT_HEADER } from '../../class/xbt/electrum-checkpoint';
 
 jest.mock('../../blue_modules/BlueElectrum', () => ({
@@ -185,4 +193,23 @@ it('rejects malformed stored settings without sending a public request', async (
   (DefaultPreference.get as jest.Mock).mockResolvedValue(true);
   expect((await checkChain()).state).toBe('unverified');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('keeps successful explorer writes and notifies other subscribers if one throws', async () => {
+  const removeBad = onExplorerChange(() => {
+    throw new Error('dead view');
+  });
+  const healthy = jest.fn();
+  const removeGood = onExplorerChange(healthy);
+  try {
+    await expect(saveExplorer(KILOMBINO)).resolves.toBe(KILOMBINO);
+    expect(DefaultPreference.set).toHaveBeenCalledWith('chain_public_reference_v1', KILOMBINO);
+    expect(healthy).toHaveBeenCalledTimes(1);
+    (DefaultPreference.set as jest.Mock).mockRejectedValueOnce(new Error('write failed'));
+    await expect(saveExplorer(LAZARUS)).rejects.toThrow('write failed');
+    expect(healthy).toHaveBeenCalledTimes(1);
+  } finally {
+    removeBad();
+    removeGood();
+  }
 });

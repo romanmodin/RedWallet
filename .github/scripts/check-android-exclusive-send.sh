@@ -71,15 +71,21 @@ for enabled in false true; do
   grep -Fq 'android.permission.CAMERA' "$tmp/permissions.txt"
   if grep -Fq 'android.permission.INTERNET' "$tmp/permissions.txt"; then exit 1; fi
   unzip -p "$apk" assets/index.android.bundle | cmp - "$assets/index.android.bundle"
-  adb install "$apk"
+  # A timed-out install can still commit on the emulator. The package was
+  # absent at entry, so cleanup owns this attempt even if adb loses its reply.
   installed_probe=true
-  adb shell am start -W -n "$app/io.bluewallet.bluewallet.MainActivity"
+  timeout -k 5s 120s adb install "$apk"
+  timeout -k 5s 60s adb shell am start -W -n "$app/io.bluewallet.bluewallet.MainActivity"
   ready=false
   for i in {1..120}; do
     if timeout 5s adb exec-out run-as "$app" cat files/exclusive-send.json > "$tmp/$enabled.json" 2>/dev/null &&
       jq -e 'type == "object"' "$tmp/$enabled.json" >/dev/null 2>&1; then
       ready=true
       break
+    fi
+    if timeout 5s adb shell run-as "$app" test -f cache/exclusive-send-storage-failed >/dev/null 2>&1; then
+      echo "Android offline fixture could not store its receipt" >&2
+      exit 1
     fi
     sleep 1
   done

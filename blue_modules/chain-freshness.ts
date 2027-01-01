@@ -36,7 +36,13 @@ export async function saveExplorer(value: string): Promise<string> {
   const url = explorerUrl(value);
   await DefaultPreference.setName(GROUP_IO_BLUEWALLET);
   await DefaultPreference.set(PUBLIC_KEY, url);
-  changes.forEach(callback => callback());
+  for (const callback of Array.from(changes)) {
+    try {
+      callback();
+    } catch {
+      // The preference is already persisted. Keep notifying the remaining views.
+    }
+  }
   return url;
 }
 const HTTP_TIMEOUT_MS = 8000;

@@ -12,7 +12,7 @@ export function useChainFreshness(disabled: boolean) {
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const running = useRef(false);
   const run = useCallback(async () => {
-    if (disabled || AppState.currentState === 'background' || running.current) return;
+    if (disabled || AppState.currentState !== 'active' || running.current) return;
     running.current = true;
     const version = generation.current;
     setStatus({ ...latest.current, state: 'checking' });
@@ -59,7 +59,7 @@ export function useChainFreshness(disabled: boolean) {
         references: [],
       };
       setStatus(latest.current);
-      run().catch(() => {});
+      if (BlueElectrum.isConnected()) run().catch(() => {});
     });
     const lifecycle = AppState.addEventListener('change', state => {
       if (state === 'active') run().catch(() => {});
